@@ -1,8 +1,15 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:toolbox/core/widgets/app_widgets.dart';
 import 'package:toolbox/features/tools/quiz/data/quiz_repository.dart';
+import 'package:toolbox/features/tools/quiz/logic/quiz_remote_index.dart';
+import 'package:toolbox/features/user/app_update_service.dart';
+import 'package:toolbox/features/user/download_station_page.dart';
 import 'package:toolbox/features/tools/quiz/data/quiz_schema.dart';
 import 'package:toolbox/features/tools/quiz/ui/quiz_common.dart';
 import 'package:toolbox/features/tools/quiz/ui/quiz_page.dart';
@@ -20,6 +27,29 @@ Future<QuizRepository> openShellRepo() async {
   return QuizRepository(db);
 }
 
+/// 下载栏用 mock 服务，避免 widget 测试发起真实网络请求。
+Widget buildShell() => QuizShell(
+      downloadIndexService: QuizIndexService(
+        client: MockClient((_) async => http.Response(
+              jsonEncode(<String, dynamic>{
+                'files': <Object?>[
+                  <String, Object?>{
+                    'id': 'bank-x',
+                    'title': '在线题库示例',
+                    'file': 'x.json',
+                    'questions': 3,
+                  },
+                ],
+              }),
+              200,
+              headers: <String, String>{'content-type': 'application/json'},
+            )),
+      ),
+      downloadUpdateService: AppUpdateService(
+        client: MockClient((_) async => http.Response('not found', 404)),
+      ),
+    );
+
 void main() {
   setUp(() async {
     mockPrefs();
@@ -31,10 +61,10 @@ void main() {
     restoreSystemLanguage();
   });
 
-  testWidgets('底部导航两栏：默认刷题，切到搜题显示三个搜题卡片', (tester) async {
+  testWidgets('底部导航三栏：默认刷题，切到搜题显示三个搜题卡片', (tester) async {
     QuizServices.testRepo = await openShellRepo();
     await tester.pumpWidget(
-      const MaterialApp(home: QuizScope(child: QuizShell())),
+      MaterialApp(home: QuizScope(child: buildShell())),
     );
     await tester.pumpAndSettle();
 
@@ -44,8 +74,8 @@ void main() {
     expect(
         tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
         0);
-    // 第二栏已经从「其他」改名「搜题」。
     expect(find.text('搜题'), findsOneWidget);
+    expect(find.text('下载'), findsOneWidget);
     expect(find.text('其他'), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('quiz-tab-search')));
@@ -76,6 +106,23 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('quiz-search-smart')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('smart-search-toggle')), findsOneWidget);
+  });
+
+  testWidgets('第三栏「下载」展示题库资源与安装包入口', (tester) async {
+    await tester.pumpWidget(MaterialApp(home: QuizScope(child: buildShell())));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('quiz-tab-download')));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+      2,
+    );
+    expect(find.byType(DownloadStationPage), findsOneWidget);
+    expect(find.text('题库资源'), findsOneWidget);
+    expect(find.text('在线题库示例'), findsOneWidget);
+    expect(find.text('下载安装包'), findsOneWidget);
   });
 
   testWidgets('搜题页底部常驻免责小字', (tester) async {
@@ -129,7 +176,7 @@ void main() {
   testWidgets('来回切换后刷题首页仍在树里，状态不被销毁', (tester) async {
     QuizServices.testRepo = await openShellRepo();
     await tester.pumpWidget(
-      const MaterialApp(home: QuizScope(child: QuizShell())),
+      MaterialApp(home: QuizScope(child: buildShell())),
     );
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('quiz-tab-search')));
@@ -148,7 +195,7 @@ void main() {
   testWidgets('左右滑动在刷题与搜题之间切换', (tester) async {
     QuizServices.testRepo = await openShellRepo();
     await tester.pumpWidget(
-      const MaterialApp(home: QuizScope(child: QuizShell())),
+      MaterialApp(home: QuizScope(child: buildShell())),
     );
     await tester.pumpAndSettle();
 

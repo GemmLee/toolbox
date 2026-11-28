@@ -13,11 +13,15 @@ class DownloadStationPage extends StatefulWidget {
     this.indexService,
     this.updateService,
     this.opener,
+    this.embedded = false,
   });
 
   final QuizIndexService? indexService;
   final AppUpdateService? updateService;
   final BrowserOpener? opener;
+
+  /// 嵌入刷题助手时由外层提供标题栏，这里只渲染内容。
+  final bool embedded;
 
   @override
   State<DownloadStationPage> createState() => _DownloadStationPageState();
@@ -91,6 +95,20 @@ class _DownloadStationPageState extends State<DownloadStationPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final content = _loading
+        ? const Center(child: CircularProgressIndicator())
+        : RefreshIndicator(
+            onRefresh: _load,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+              children: <Widget>[
+                _apkCard(theme),
+                const SizedBox(height: 12),
+                _bankSection(theme),
+              ],
+            ),
+          );
+    if (widget.embedded) return content;
     return Scaffold(
       appBar: AppBar(
         title: Text(tr('下载站')),
@@ -103,19 +121,7 @@ class _DownloadStationPageState extends State<DownloadStationPage> {
           ),
         ],
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : RefreshIndicator(
-              onRefresh: _load,
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-                children: <Widget>[
-                  _apkCard(theme),
-                  const SizedBox(height: 12),
-                  _bankSection(theme),
-                ],
-              ),
-            ),
+      body: content,
     );
   }
 

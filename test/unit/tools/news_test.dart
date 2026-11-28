@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:toolbox/core/network/api_backoff.dart';
 import 'package:toolbox/features/tools/news/aihot_api.dart';
 import 'package:toolbox/features/tools/news/daily_news_page.dart';
 import 'package:toolbox/features/tools/news/news_api.dart';
@@ -87,6 +88,57 @@ void main() {
         (_) async => http.Response.bytes(utf8.encode('oops'), 502),
       );
       expect(service.fetch(), throwsA(isA<DailyNewsException>()));
+      service.dispose();
+    });
+
+    test('429 后冷却：第二次请求不再发出，提示等待秒数', () async {
+      var calls = 0;
+      final service = _serviceWith((_) async {
+        calls++;
+        return http.Response.bytes(
+          utf8.encode('oops'),
+          429,
+          headers: <String, String>{'retry-after': '30'},
+        );
+      });
+      await expectLater(
+        service.fetch(),
+        throwsA(isA<DailyNewsException>()),
+      );
+      await expectLater(
+        service.fetch(),
+        throwsA(isA<DailyNewsException>().having(
+          (e) => e.message,
+          'message',
+          contains('秒后重试'),
+        )),
+      );
+      expect(calls, 1);
+      service.dispose();
+    });
+
+    test('成功后清零失败计数，可再次请求', () async {
+      var calls = 0;
+      var now = DateTime(2026, 11, 27, 12);
+      final service = DailyNewsService(
+        client: MockClient((_) async {
+          calls++;
+          if (calls == 1) {
+            return http.Response.bytes(utf8.encode('oops'), 500);
+          }
+          return http.Response.bytes(utf8.encode(_okBody), 200);
+        }),
+        timeout: const Duration(seconds: 3),
+        backoff: ApiBackoff(now: () => now),
+      );
+      await expectLater(
+        service.fetch(),
+        throwsA(isA<DailyNewsException>()),
+      );
+      now = now.add(const Duration(seconds: 6));
+      final news = await service.fetch();
+      expect(news.date, '2026-11-01');
+      expect(calls, 2);
       service.dispose();
     });
 

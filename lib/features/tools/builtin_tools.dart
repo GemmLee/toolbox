@@ -4,6 +4,7 @@ import '../../core/tool_registry.dart';
 import 'assistant/ui/assistant_page.dart';
 import 'autoclick/auto_click_page.dart';
 import 'chess/chess_page.dart';
+import 'credentials/ui/credential_page.dart';
 import 'crypto/crypto_page.dart';
 import 'device_status/device_status_page.dart';
 import 'idphoto/id_photo_page.dart';
@@ -428,6 +429,26 @@ void registerBuiltinTools() {
         'swipe',
       ],
       builder: (_) => const AutoClickPage(),
+    ),
+    ToolDefinition(
+      id: 'credentials',
+      name: '证件与资格',
+      description: '集中管理荣誉、证书、资格与职称，追踪有效期',
+      icon: Icons.credit_card_outlined,
+      category: '生活',
+      accent: const Color(0xFF1461E7),
+      keywords: <String>[
+        '证件',
+        '资格',
+        '证书',
+        '荣誉',
+        '职称',
+        '有效期',
+        'credential',
+        'certificate',
+        'qualification',
+      ],
+      builder: (_) => const CredentialPage(),
     ),
   ]);
 }

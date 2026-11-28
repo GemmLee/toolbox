@@ -3,6 +3,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../../../core/network/api_backoff.dart';
+
 /// AIHOT 热点榜中的一条事件。
 class AiHotTopic {
   const AiHotTopic({
@@ -149,9 +151,12 @@ class AiHotService {
   AiHotService({
     http.Client? client,
     this.timeout = const Duration(seconds: 15),
-  }) : _client = client ?? http.Client();
+    ApiBackoff? backoff,
+  })  : _client = client ?? http.Client(),
+        backoff = backoff ?? ApiBackoff();
 
   static const String baseUrl = 'https://aihot.news';
+  static const String backoffKey = 'aihot';
   static const String hotEndpoint = '$baseUrl/api/v1/hot-topics';
   static const String itemsEndpoint = '$baseUrl/api/v1/items';
   static const int fetchLimit = 10;
@@ -163,6 +168,7 @@ class AiHotService {
 
   final http.Client _client;
   final Duration timeout;
+  final ApiBackoff backoff;
 
   Future<List<AiHotTopic>> fetchHot() async {
     final decoded = _get(hotEndpoint);
@@ -206,6 +212,9 @@ class AiHotService {
   }
 
   Future<dynamic> _get(String url) async {
+    final cooling = backoff.message(backoffKey);
+    if (cooling != null) throw AiHotException(cooling);
+
     final http.Response resp;
     try {
       resp = await _client.get(Uri.parse(url), headers: const <String, String>{
@@ -213,17 +222,27 @@ class AiHotService {
         'User-Agent': 'aihot-api/2.0.0',
       }).timeout(timeout);
     } on TimeoutException {
+      backoff.noteFailure(backoffKey);
       throw const AiHotException('请求超时，请检查网络后重试');
     } catch (e) {
+      backoff.noteFailure(backoffKey);
       throw AiHotException('网络请求失败：$e');
     }
     if (resp.statusCode != 200) {
+      backoff.noteFailure(
+        backoffKey,
+        statusCode: resp.statusCode,
+        retryAfter: parseRetryAfter(resp.headers['retry-after']),
+      );
       throw AiHotException('服务返回 HTTP ${resp.statusCode}');
     }
     final body = utf8.decode(resp.bodyBytes, allowMalformed: true);
     try {
-      return jsonDecode(body);
+      final decoded = jsonDecode(body);
+      backoff.noteSuccess(backoffKey);
+      return decoded;
     } on FormatException {
+      backoff.noteFailure(backoffKey);
       throw const AiHotException('返回内容不是有效的 JSON');
     }
   }

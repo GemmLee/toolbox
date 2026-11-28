@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../../core/network/api_backoff.dart';
+
 /// 发布页入口：无 APK asset 或拉取失败时的兜底地址。
 const String kReleasePageUrl = 'https://github.com/GemmLee/toolbox/releases';
 
@@ -70,19 +72,26 @@ class AppUpdateService {
     http.Client? client,
     this.repository = kDefaultRepository,
     this.timeout = const Duration(seconds: 12),
-  }) : _client = client ?? http.Client();
+    ApiBackoff? backoff,
+  })  : _client = client ?? http.Client(),
+        backoff = backoff ?? ApiBackoff();
 
   static const String kDefaultRepository = 'GemmLee/toolbox';
   static const String kApiBaseUrl = 'https://api.github.com';
+  static const String backoffKey = 'app-update';
 
   final http.Client _client;
   final String repository;
   final Duration timeout;
+  final ApiBackoff backoff;
 
   String get releaseApiUrl =>
       '$kApiBaseUrl/repos/$repository/releases/latest';
 
   Future<AppUpdateInfo> fetch() async {
+    final cooling = backoff.message(backoffKey);
+    if (cooling != null) throw AppUpdateException(cooling);
+
     final http.Response resp;
     try {
       resp = await _client
@@ -91,26 +100,39 @@ class AppUpdateService {
         'User-Agent': 'XMtools',
       }).timeout(timeout);
     } catch (_) {
+      backoff.noteFailure(backoffKey);
       throw const AppUpdateException('网络请求失败，请稍后重试');
     }
     if (resp.statusCode == 404) {
+      backoff.noteFailure(backoffKey, statusCode: 404);
       throw const AppUpdateException('暂无发布版本，请稍后重试');
     }
     if (resp.statusCode != 200) {
+      backoff.noteFailure(
+        backoffKey,
+        statusCode: resp.statusCode,
+        retryAfter: parseRetryAfter(resp.headers['retry-after']),
+      );
       throw const AppUpdateException('更新服务暂时不可用');
     }
     Object? decoded;
     try {
       decoded = jsonDecode(utf8.decode(resp.bodyBytes, allowMalformed: true));
     } on FormatException {
+      backoff.noteFailure(backoffKey);
       throw const AppUpdateException('更新信息格式异常');
     }
-    if (decoded is! Map) throw const AppUpdateException('更新信息格式异常');
+    if (decoded is! Map) {
+      backoff.noteFailure(backoffKey);
+      throw const AppUpdateException('更新信息格式异常');
+    }
     final info =
         AppUpdateInfo.fromReleaseJson(Map<String, dynamic>.from(decoded));
     if (info.version.isEmpty) {
+      backoff.noteFailure(backoffKey);
       throw const AppUpdateException('更新信息格式异常');
     }
+    backoff.noteSuccess(backoffKey);
     return info;
   }
 

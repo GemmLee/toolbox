@@ -6,7 +6,8 @@ import 'settings_controller.dart';
 /// - `trf('共 {n} 个工具', {'n': 3})`：带占位符的模板
 ///
 /// 未收录的文案原样返回中文，新增语言只需在 [_table] 里补一层。
-String tr(String zh) => _table[_langCode]?[zh] ?? zh;
+String tr(String zh) =>
+    _table[_langCode]?[zh] ?? _credentialTexts[_langCode]?[zh] ?? zh;
 
 String trf(String zh, Map<String, Object?> args) {
   var text = tr(zh);
@@ -3969,5 +3970,108 @@ const Map<String, Map<String, String>> _table = <String, Map<String, String>>{
     '即将开放': 'Coming soon',
     '项目主页': 'Project home',
     '暂无在线资源，请稍后重试': 'No online resources yet. Try again later.',
+  },
+};
+
+/// 证件与资格工具文案。独立成表，避免与主表已有 key 重复。
+const Map<String, Map<String, String>> _credentialTexts =
+    <String, Map<String, String>>{
+  'zh_TW': <String, String>{
+    '证件与资格': '證件與資格',
+    '集中管理荣誉、证书、资格与职称，追踪有效期':
+        '集中管理榮譽、證書、資格與職稱，追蹤有效期',
+    '荣誉': '榮譽',
+    '证书': '證書',
+    '资格': '資格',
+    '职称': '職稱',
+    '自定义': '自訂',
+    '获取时间': '取得時間',
+    '有效期至': '有效期至',
+    '升序': '升序',
+    '降序': '降序',
+    '搜索名称、级别、类型或备注': '搜尋名稱、級別、類型或備註',
+    '即将到期': '即將到期',
+    '已逾期': '已逾期',
+    '总计': '總計',
+    '新增记录': '新增記錄',
+    '编辑记录': '編輯記錄',
+    '基本信息': '基本資訊',
+    '有效期': '有效期',
+    '荣誉类型': '榮譽類型',
+    '团队': '團隊',
+    '个人': '個人',
+    '获取日期': '取得日期',
+    '期限': '期限',
+    '例 2.5': '例 2.5',
+    '月': '月',
+    '年': '年',
+    '留空表示长期有效；手填到期日会清除上面的期限':
+        '留空表示長期有效；手填到期日會清除上面的期限',
+    '可记录证书编号、颁发机构等': '可記錄證書編號、頒發機構等',
+    '删除记录': '刪除記錄',
+    '确定删除「{name}」？删除后无法恢复。': '確定刪除「{name}」？刪除後無法復原。',
+    '已删除': '已刪除',
+    '更换颜色': '更換顏色',
+    '加载失败': '載入失敗',
+    '重试': '重試',
+    '未找到匹配记录': '未找到符合的記錄',
+    '暂无证件与资格记录': '尚無證件與資格記錄',
+    '点右下角加号新增一条记录': '點右下角加號新增一筆記錄',
+    '{n} 条': '{n} 筆',
+    '备份为明文 JSON，包含证件与资格信息，请妥善保管；应用不会上传。':
+        '備份為明文 JSON，包含證件與資格資訊，請妥善保管；應用程式不會上傳。',
+    '已恢复 {n} 条记录': '已還原 {n} 筆記錄',
+    '恢复将覆盖当前全部记录，是否继续？': '還原將覆蓋目前全部記錄，是否繼續？',
+    '覆盖恢复': '覆蓋還原',
+  },
+  'en': <String, String>{
+    '证件与资格': 'Credentials',
+    '集中管理荣誉、证书、资格与职称，追踪有效期':
+        'Manage honors, certificates, qualifications and titles with expiry tracking',
+    '荣誉': 'Honor',
+    '证书': 'Certificate',
+    '资格': 'Qualification',
+    '职称': 'Title',
+    '自定义': 'Custom',
+    '获取时间': 'Acquired',
+    '有效期至': 'Expires',
+    '升序': 'Ascending',
+    '降序': 'Descending',
+    '搜索名称、级别、类型或备注': 'Search name, level, type or notes',
+    '即将到期': 'Expiring soon',
+    '已逾期': 'Expired',
+    '总计': 'Total',
+    '新增记录': 'New record',
+    '编辑记录': 'Edit record',
+    '基本信息': 'Basic info',
+    '有效期': 'Validity',
+    '荣誉类型': 'Honor type',
+    '团队': 'Team',
+    '个人': 'Individual',
+    '获取日期': 'Acquired on',
+    '期限': 'Valid for',
+    '例 2.5': 'e.g. 2.5',
+    '月': 'Month',
+    '年': 'Year',
+    '留空表示长期有效；手填到期日会清除上面的期限':
+        'Leave empty for permanent validity; a manual expiry clears the term above',
+    '可记录证书编号、颁发机构等': 'Certificate number, issuer, etc.',
+    '删除记录': 'Delete record',
+    '确定删除「{name}」？删除后无法恢复。':
+        'Delete "{name}"? This cannot be undone.',
+    '已删除': 'Deleted',
+    '更换颜色': 'Change color',
+    '加载失败': 'Load failed',
+    '重试': 'Retry',
+    '未找到匹配记录': 'No matching records',
+    '暂无证件与资格记录': 'No credentials yet',
+    '点右下角加号新增一条记录': 'Tap + to add a record',
+    '{n} 条': '{n} records',
+    '备份为明文 JSON，包含证件与资格信息，请妥善保管；应用不会上传。':
+        'Backups are plain JSON containing credential details. Keep them safe; the app never uploads them.',
+    '已恢复 {n} 条记录': 'Restored {n} records',
+    '恢复将覆盖当前全部记录，是否继续？':
+        'Restoring replaces all current records. Continue?',
+    '覆盖恢复': 'Overwrite',
   },
 };

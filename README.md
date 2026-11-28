@@ -68,6 +68,10 @@ lib/
 - **存储空间**：`<ApplicationDocuments>/app_storage/<分类>/`，可在「用户 → 存储空间」预览、导出、重命名、删除。
 - **密钥**：不内置任何 API Key，用户填写的 Key 只存本机。
 
+## 开源许可
+
+本项目采用 [MIT License](LICENSE)。第三方组件与公开数据接口的声明见 [NOTICE.md](NOTICE.md)。
+
 ## 已知限制
 
 - 助手功能需在「用户 → AI 配置」自填 API Key；余额与用量以平台返回为准。

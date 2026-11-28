@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../../../../core/network/api_backoff.dart';
 import '../../../../core/storage/local_store.dart';
 
 /// 一条可下载文件（与 quiz-bank/index.json 的 files[] 对应）。
@@ -113,7 +114,9 @@ class QuizIndexService {
     this.baseUrl = kDefaultQuizResourceBaseUrl,
     this.fallbackBaseUrl = '',
     this.timeout = const Duration(seconds: 15),
-  }) : _client = client ?? http.Client();
+    ApiBackoff? backoff,
+  })  : _client = client ?? http.Client(),
+        backoff = backoff ?? ApiBackoff();
 
   static const String kDefaultQuizResourceBaseUrl =
       'https://xmonline-sgcc.r2.dev';
@@ -125,6 +128,7 @@ class QuizIndexService {
   final String baseUrl;
   final String fallbackBaseUrl;
   final Duration timeout;
+  final ApiBackoff backoff;
 
   String _usedBaseUrl = '';
 
@@ -139,14 +143,18 @@ class QuizIndexService {
   String get indexUrl => _indexUrlFor(baseUrl);
 
   Future<List<QuizRemoteFile>> fetch() async {
+    final cooling = backoff.message('quiz-index');
+    if (cooling != null) throw QuizIndexException(cooling);
     try {
       final files = await _fetchFrom(baseUrl);
       _usedBaseUrl = baseUrl;
+      backoff.noteSuccess('quiz-index');
       return files;
     } catch (_) {
       if (fallbackBaseUrl.isEmpty || fallbackBaseUrl == baseUrl) rethrow;
       final files = await _fetchFrom(fallbackBaseUrl);
       _usedBaseUrl = fallbackBaseUrl;
+      backoff.noteSuccess('quiz-index');
       return files;
     }
   }
@@ -159,11 +167,18 @@ class QuizIndexService {
         'Accept': 'application/json',
       }).timeout(timeout);
     } on TimeoutException {
+      backoff.noteFailure('quiz-index');
       throw const QuizIndexException('请求超时，请稍后重试');
     } catch (_) {
+      backoff.noteFailure('quiz-index');
       throw const QuizIndexException('网络请求失败，请稍后重试');
     }
     if (resp.statusCode != 200) {
+      backoff.noteFailure(
+        'quiz-index',
+        statusCode: resp.statusCode,
+        retryAfter: parseRetryAfter(resp.headers['retry-after']),
+      );
       throw const QuizIndexException('资源加载失败，请稍后重试');
     }
     final body = utf8.decode(resp.bodyBytes, allowMalformed: true);
@@ -171,17 +186,27 @@ class QuizIndexService {
     try {
       decoded = jsonDecode(body);
     } on FormatException {
+      backoff.noteFailure('quiz-index');
       throw const QuizIndexException('资源格式异常');
     }
-    if (decoded is! Map) throw const QuizIndexException('资源格式异常');
+    if (decoded is! Map) {
+      backoff.noteFailure('quiz-index');
+      throw const QuizIndexException('资源格式异常');
+    }
     final files = decoded['files'];
-    if (files is! List) throw const QuizIndexException('暂无可下载资源');
+    if (files is! List) {
+      backoff.noteFailure('quiz-index');
+      throw const QuizIndexException('暂无可下载资源');
+    }
     final result = files
         .whereType<Map>()
         .map((e) => QuizRemoteFile.fromJson(Map<String, dynamic>.from(e)))
         .where((f) => f.file.isNotEmpty && f.title.isNotEmpty)
         .toList(growable: false);
-    if (result.isEmpty) throw const QuizIndexException('暂无可下载资源');
+    if (result.isEmpty) {
+      backoff.noteFailure('quiz-index');
+      throw const QuizIndexException('暂无可下载资源');
+    }
     return result;
   }
 

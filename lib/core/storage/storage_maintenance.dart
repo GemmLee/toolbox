@@ -56,6 +56,7 @@ class ToolStorageService {
   static const Map<String, List<String>> prefsPrefixes = <String, List<String>>{
     'salary': <String>['salary_'],
     'quiz': <String>['quiz_'],
+    'credentials': <String>['credentials_'],
     'assistant': <String>['assistant_', 'ai_'],
     'auto_click': <String>['auto_click'],
     'device_status': <String>['battery_', 'device_'],
@@ -82,6 +83,13 @@ class ToolStorageService {
       if (dbBytes > 0) {
         fileBytes += dbBytes;
         details.add('题库数据库');
+      }
+    }
+    if (tool.id == 'credentials') {
+      final dbBytes = await _databaseBytes('credentials.db');
+      if (dbBytes > 0) {
+        fileBytes += dbBytes;
+        details.add('证件数据库');
       }
     }
 
@@ -163,9 +171,11 @@ class ToolStorageService {
         _ => 16,
       };
 
-  static Future<int> _quizDatabaseBytes() async {
+  static Future<int> _quizDatabaseBytes() => _databaseBytes('quiz.db');
+
+  static Future<int> _databaseBytes(String name) async {
     try {
-      final path = p.join(await getDatabasesPath(), 'quiz.db');
+      final path = p.join(await getDatabasesPath(), name);
       final file = File(path);
       return file.existsSync() ? await file.length() : 0;
     } catch (_) {

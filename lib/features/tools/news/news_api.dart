@@ -3,6 +3,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../../../core/network/api_backoff.dart';
+
 /// 每日新闻（数据模型）。
 class DailyNews {
   const DailyNews({
@@ -65,14 +67,21 @@ class DailyNewsService {
   DailyNewsService({
     http.Client? client,
     this.timeout = const Duration(seconds: 15),
-  }) : _client = client ?? http.Client();
+    ApiBackoff? backoff,
+  })  : _client = client ?? http.Client(),
+        backoff = backoff ?? ApiBackoff();
 
   static const String endpoint = 'https://60s.viki.moe/v2/60s';
+  static const String backoffKey = 'daily-news';
 
   final http.Client _client;
   final Duration timeout;
+  final ApiBackoff backoff;
 
   Future<DailyNews> fetch() async {
+    final cooling = backoff.message(backoffKey);
+    if (cooling != null) throw DailyNewsException(cooling);
+
     final http.Response resp;
     try {
       resp = await _client
@@ -80,12 +89,19 @@ class DailyNewsService {
         'Accept': 'application/json',
       }).timeout(timeout);
     } on TimeoutException {
+      backoff.noteFailure(backoffKey);
       throw const DailyNewsException('请求超时，请检查网络后重试');
     } catch (e) {
+      backoff.noteFailure(backoffKey);
       throw DailyNewsException('网络请求失败：$e');
     }
 
     if (resp.statusCode != 200) {
+      backoff.noteFailure(
+        backoffKey,
+        statusCode: resp.statusCode,
+        retryAfter: parseRetryAfter(resp.headers['retry-after']),
+      );
       throw DailyNewsException('服务返回 HTTP ${resp.statusCode}');
     }
 
@@ -94,20 +110,32 @@ class DailyNewsService {
     try {
       decoded = jsonDecode(body);
     } on FormatException {
+      backoff.noteFailure(backoffKey);
       throw const DailyNewsException('返回内容不是有效的 JSON');
     }
-    if (decoded is! Map) throw const DailyNewsException('返回格式异常');
+    if (decoded is! Map) {
+      backoff.noteFailure(backoffKey);
+      throw const DailyNewsException('返回格式异常');
+    }
 
     final code = decoded['code'];
     if (code != null && code.toString() != '200') {
+      backoff.noteFailure(backoffKey);
       throw DailyNewsException('接口提示：${decoded['message'] ?? code}');
     }
 
     final data = decoded['data'];
-    if (data is! Map) throw const DailyNewsException('返回数据为空');
+    if (data is! Map) {
+      backoff.noteFailure(backoffKey);
+      throw const DailyNewsException('返回数据为空');
+    }
 
     final news = DailyNews.fromPayload(Map<String, dynamic>.from(data));
-    if (news.news.isEmpty) throw const DailyNewsException('今天还没有新闻数据');
+    if (news.news.isEmpty) {
+      backoff.noteFailure(backoffKey);
+      throw const DailyNewsException('今天还没有新闻数据');
+    }
+    backoff.noteSuccess(backoffKey);
     return news;
   }
 

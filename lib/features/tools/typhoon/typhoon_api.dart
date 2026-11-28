@@ -4,6 +4,8 @@ import 'dart:math' as math;
 
 import 'package:http/http.dart' as http;
 
+import '../../../core/network/api_backoff.dart';
+
 /// 台风数据模型与浙江省水利厅台风路径服务。
 ///
 /// 数据来源：浙江省水利厅台风路径系统
@@ -423,13 +425,17 @@ class TyphoonApi {
     http.Client? client,
     this.timeout = const Duration(seconds: 15),
     this.baseUrl = 'https://typhoon.slt.zj.gov.cn/Api',
-  }) : _client = client ?? http.Client();
+    ApiBackoff? backoff,
+  })  : _client = client ?? http.Client(),
+        backoff = backoff ?? ApiBackoff();
 
   static const String defaultBaseUrl = 'https://typhoon.slt.zj.gov.cn/Api';
+  static const String backoffKey = 'typhoon';
 
   final http.Client _client;
   final Duration timeout;
   final String baseUrl;
+  final ApiBackoff backoff;
 
   /// 获取某一年度的台风列表。
   ///
@@ -499,6 +505,8 @@ class TyphoonApi {
   }
 
   Future<Object?> _getJson(Uri uri) async {
+    final cooling = backoff.message(backoffKey);
+    if (cooling != null) throw TyphoonException(cooling);
     http.Response resp;
     try {
       resp = await _client
@@ -508,17 +516,27 @@ class TyphoonApi {
           })
           .timeout(timeout);
     } on TimeoutException {
+      backoff.noteFailure(backoffKey);
       throw const TyphoonException('请求超时，请检查网络后重试');
     } catch (e) {
+      backoff.noteFailure(backoffKey);
       throw TyphoonException('网络请求失败：$e');
     }
     if (resp.statusCode != 200) {
+      backoff.noteFailure(
+        backoffKey,
+        statusCode: resp.statusCode,
+        retryAfter: parseRetryAfter(resp.headers['retry-after']),
+      );
       throw TyphoonException('服务返回 HTTP ${resp.statusCode}');
     }
     final body = utf8.decode(resp.bodyBytes, allowMalformed: true);
     try {
-      return jsonDecode(body);
+      final decoded = jsonDecode(body);
+      backoff.noteSuccess(backoffKey);
+      return decoded;
     } on FormatException {
+      backoff.noteFailure(backoffKey);
       throw const TyphoonException('返回内容不是有效的 JSON');
     }
   }

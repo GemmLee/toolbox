@@ -5,6 +5,7 @@ import '../../core/settings/app_l10n.dart';
 import '../../core/settings/app_version.dart';
 import '../../core/settings/tool_texts.dart';
 import '../../core/widgets/app_widgets.dart';
+import '../../core/widgets/github_icon.dart';
 import 'app_update_service.dart';
 
 /// 「关于」页：应用信息、检测更新、简介与说明入口。
@@ -135,8 +136,7 @@ class _AboutPageState extends State<AboutPage> {
                         child: InkWell(
                           key: const ValueKey('about-github'),
                           onTap: () => _openProject(context),
-                          child: Icon(
-                            Icons.code_outlined,
+                          child: GitHubIcon(
                             size: 18,
                             color: theme.colorScheme.primary,
                           ),

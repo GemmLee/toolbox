@@ -2,7 +2,11 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/app_theme.dart';
 import '../../../../core/settings/tool_texts.dart';
+import '../../../../core/platform/browser_opener.dart';
 import '../../../../core/widgets/app_widgets.dart';
+import '../../../user/app_update_service.dart';
+import '../../../user/download_station_page.dart';
+import '../logic/quiz_remote_index.dart';
 import 'quiz_common.dart';
 import 'quiz_page.dart';
 import 'quiz_photo_search_page.dart';
@@ -15,7 +19,16 @@ import 'quiz_smart_search_page.dart';
 /// 两页放在 [PageView] 里，可左右滑动切换；每页用 keep-alive 包住，
 /// 来回切换不会丢掉题库列表的滚动位置与筛选状态。
 class QuizShell extends StatefulWidget {
-  const QuizShell({super.key});
+  const QuizShell({
+    super.key,
+    this.downloadIndexService,
+    this.downloadUpdateService,
+    this.downloadOpener,
+  });
+
+  final QuizIndexService? downloadIndexService;
+  final AppUpdateService? downloadUpdateService;
+  final BrowserOpener? downloadOpener;
 
   @override
   State<QuizShell> createState() => _QuizShellState();
@@ -51,9 +64,17 @@ class _QuizShellState extends State<QuizShell> {
         key: const ValueKey('quiz-pager'),
         controller: _pager,
         onPageChanged: (index) => setState(() => _index = index),
-        children: const <Widget>[
-          _KeepAlivePage(child: QuizPage()),
-          _KeepAlivePage(child: QuizSearchTabPage()),
+        children: <Widget>[
+          const _KeepAlivePage(child: QuizPage()),
+          const _KeepAlivePage(child: QuizSearchTabPage()),
+          _KeepAlivePage(
+            child: DownloadStationPage(
+              embedded: true,
+              indexService: widget.downloadIndexService,
+              updateService: widget.downloadUpdateService,
+              opener: widget.downloadOpener,
+            ),
+          ),
         ],
       ),
       bottomNavigationBar: NavigationBar(
@@ -72,6 +93,12 @@ class _QuizShellState extends State<QuizShell> {
             icon: const Icon(Icons.search_outlined),
             selectedIcon: const Icon(Icons.search),
             label: tr('搜题'),
+          ),
+          NavigationDestination(
+            key: const ValueKey('quiz-tab-download'),
+            icon: const Icon(Icons.download_outlined),
+            selectedIcon: const Icon(Icons.download),
+            label: tr('下载'),
           ),
         ],
       ),
