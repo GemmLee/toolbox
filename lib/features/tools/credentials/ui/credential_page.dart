@@ -144,45 +144,20 @@ class _CredentialPageState extends State<CredentialPage> {
         builder: (context) => CredentialEditPage(
           repo: repo,
           existing: credential,
+          deleter: _deleteCredential,
         ),
       ),
     );
     if (saved == true) await _reload();
   }
 
-  Future<void> _delete(Credential credential) async {
+  /// 编辑页确认删除后的实际动作：同时清掉该条的视图偏好。
+  Future<void> _deleteCredential(Credential credential) async {
     final repo = _repo;
     if (repo == null) return;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(tr('删除记录')),
-        content: Text(trf('确定删除「{name}」？删除后无法恢复。', {
-          'name': credential.name,
-        })),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(tr('取消')),
-          ),
-          FilledButton(
-            key: const ValueKey('credential-delete-confirm'),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(tr('删除')),
-          ),
-        ],
-      ),
-    );
-    if (ok != true) return;
     await repo.delete(credential.id);
-    final prefs = _prefs.without(credential.id);
-    await prefs.save();
-    if (!mounted) return;
-    setState(() {
-      _prefs = prefs;
-      _all = _all.where((item) => item.id != credential.id).toList();
-    });
-    showToast(context, tr('已删除'));
+    final prefs = await CredentialPreferences.read();
+    await prefs.without(credential.id).save();
   }
 
   @override
@@ -371,16 +346,22 @@ class _CredentialPageState extends State<CredentialPage> {
     final reorderable = _prefs.sortMode == CredentialSortMode.custom;
     Widget itemBuilder(BuildContext context, int index) {
       final credential = visible[index];
-      return _CredentialCard(
-        key: ValueKey('credential-card-${credential.id}'),
+      final cardKey = ValueKey('credential-card-${credential.id}');
+      Widget card = _CredentialCard(
+        key: reorderable ? null : cardKey,
         credential: credential,
         color: _prefs.colorOf(credential),
-        showDragHandle: reorderable,
-        index: index,
         onTap: () => _openEditor(credential),
         onCycleColor: () => _setColor(credential),
-        onDelete: () => _delete(credential),
       );
+      if (reorderable) {
+        card = ReorderableDelayedDragStartListener(
+          key: cardKey,
+          index: index,
+          child: card,
+        );
+      }
+      return card;
     }
     if (reorderable) {
       return ReorderableListView.builder(
@@ -405,39 +386,45 @@ class _CredentialCard extends StatelessWidget {
     super.key,
     required this.credential,
     required this.color,
-    required this.showDragHandle,
-    required this.index,
     required this.onTap,
     required this.onCycleColor,
-    required this.onDelete,
   });
 
   final Credential credential;
   final CredentialCardColor color;
-  final bool showDragHandle;
-  final int index;
   final VoidCallback onTap;
   final VoidCallback onCycleColor;
-  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final expiry = credentialExpiryOf(credential.category, credential.expiresAt);
     final tone = color.color;
+    final surface = scheme.surface;
+    final showExpiry =
+        credential.category.hasExpiry && credential.expiresAt != null;
+    final chipColor = expiry.state == CredentialExpiryState.expired
+        ? scheme.error
+        : expiry.isUrgent
+            ? Colors.orange.shade800
+            : scheme.onSurfaceVariant;
     return Card(
-      key: key,
       clipBehavior: Clip.antiAlias,
       margin: const EdgeInsets.only(bottom: 10),
-      child: InkWell(
+      elevation: 0,
+      color: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      shadowColor: Colors.transparent,
+      child: GestureDetector(
         onTap: onTap,
         child: Container(
-          height: 152,
+          height: 96,
           decoration: BoxDecoration(
             gradient: LinearGradient(
               colors: <Color>[
-                tone.withOpacity(0.14),
-                tone.withOpacity(0.04),
+                Color.lerp(surface, tone, 0.16)!,
+                Color.lerp(surface, tone, 0.06)!,
               ],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
@@ -459,116 +446,102 @@ class _CredentialCard extends StatelessWidget {
                   onTap: onCycleColor,
                   behavior: HitTestBehavior.opaque,
                   child: CustomPaint(
-                    size: const Size(54, 46),
+                    size: const Size(38, 28),
                     painter: _CornerPainter(tone),
                   ),
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(18, 12, 12, 12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                padding: const EdgeInsets.fromLTRB(18, 10, 14, 10),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: <Widget>[
-                    Row(
-                      children: <Widget>[
-                        Text(
-                          tr(credential.category.label),
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: tone,
-                            fontWeight: FontWeight.w700,
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Row(
+                            children: <Widget>[
+                              Text(
+                                tr(credential.category.label),
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: tone,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              if (credential.level != null &&
+                                  credential.level!.isNotEmpty) ...[
+                                const SizedBox(width: 8),
+                                Text(
+                                  credential.level!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
-                        ),
-                        if (credential.level != null && credential.level!.isNotEmpty) ...[
-                          const SizedBox(width: 8),
+                          const SizedBox(height: 4),
                           Text(
-                            credential.level!,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
+                            credential.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            trf('获取 {date}', {'date': credential.acquiredAt}),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
                             ),
                           ),
                         ],
-                        const Spacer(),
-                        if (showDragHandle)
-                          ReorderableDragStartListener(
-                            index: index,
-                            child: Padding(
-                              padding: const EdgeInsets.only(right: 48),
-                              child: Icon(Icons.drag_indicator,
-                                  size: 18, color: theme.colorScheme.outline),
-                            ),
-                          ),
-                        PopupMenuButton<String>(
-                          key: ValueKey('credential-card-menu-${credential.id}'),
-                          padding: EdgeInsets.zero,
-                          icon: const Icon(Icons.more_vert, size: 20),
-                          onSelected: (value) {
-                            if (value == 'color') onCycleColor();
-                            if (value == 'delete') onDelete();
-                          },
-                          itemBuilder: (context) => <PopupMenuEntry<String>>[
-                            PopupMenuItem<String>(
-                              value: 'color',
-                              child: Text(tr('更换颜色')),
-                            ),
-                            PopupMenuItem<String>(
-                              value: 'delete',
-                              child: Text(tr('删除')),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      credential.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      trf('获取 {date}', {'date': credential.acquiredAt}),
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    const Spacer(),
-                    Row(
-                      children: <Widget>[
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: expiry.isUrgent
-                                ? (expiry.state == CredentialExpiryState.expired
-                                    ? theme.colorScheme.error.withOpacity(0.12)
-                                    : Colors.orange.withOpacity(0.14))
-                                : theme.colorScheme.surface.withOpacity(0.7),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Text(
-                            expiry.text,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: expiry.state == CredentialExpiryState.expired
-                                  ? theme.colorScheme.error
-                                  : expiry.isUrgent
-                                      ? Colors.orange.shade800
-                                      : theme.colorScheme.onSurfaceVariant,
-                              fontWeight: expiry.isUrgent ? FontWeight.w700 : null,
+                    const SizedBox(width: 8),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 20),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: <Widget>[
+                          if (showExpiry)
+                            Text(
+                              credential.expiresAt!,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: scheme.onSurfaceVariant,
+                              ),
                             ),
-                          ),
-                        ),
-                        if (credential.expiresAt != null && credential.category.hasExpiry) ...[
-                          const SizedBox(width: 8),
-                          Text(
-                            credential.expiresAt!,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
+                          const SizedBox(height: 3),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: expiry.isUrgent
+                                  ? chipColor.withOpacity(0.12)
+                                  : scheme.surface.withOpacity(0.7),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              expiry.text,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: chipColor,
+                                fontWeight:
+                                    expiry.isUrgent ? FontWeight.w700 : null,
+                              ),
                             ),
                           ),
                         ],
-                      ],
+                      ),
                     ),
                   ],
                 ),

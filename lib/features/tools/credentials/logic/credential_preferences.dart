@@ -76,6 +76,13 @@ enum CredentialCardColor {
       };
 }
 
+/// JSON 往返会把 Map 的整型 key 变成字符串，历史落盘两种形态都要能读。
+int? _credentialIdOf(Object? value) => switch (value) {
+      num() => value.toInt(),
+      String() => int.tryParse(value),
+      _ => null,
+    };
+
 class CredentialPreferences {
   const CredentialPreferences({
     this.sortMode = CredentialSortMode.custom,
@@ -94,13 +101,13 @@ class CredentialPreferences {
   static CredentialPreferences load(Map<String, dynamic>? raw) {
     if (raw == null) return const CredentialPreferences();
     final order = (raw['order'] as List?)
-            ?.map((e) => (e as num?)?.toInt())
+            ?.map(_credentialIdOf)
             .whereType<int>()
             .toList() ??
         <int>[];
     final colors = <int, String>{};
     (raw['colors'] as Map?)?.forEach((key, value) {
-      final id = (key as num?)?.toInt();
+      final id = _credentialIdOf(key);
       if (id != null && value is String) colors[id] = value;
     });
     return CredentialPreferences(

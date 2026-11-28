@@ -156,17 +156,49 @@ void main() {
     expect(expires.controller!.text, '2025-01-31');
   });
 
-  testWidgets('删除记录需二次确认', (tester) async {
+  testWidgets('编辑页删除记录需二次确认', (tester) async {
     await tester.pumpWidget(buildPage());
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('credential-card-menu-1')));
+    await tester.tap(find.byKey(const ValueKey('credential-card-1')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('删除').last);
+    expect(find.byKey(const ValueKey('credential-edit-delete')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('credential-edit-delete')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('credential-delete-confirm')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('credential-delete-confirm')));
     await tester.pumpAndSettle();
     expect(find.text('注册安全工程师'), findsNothing);
     expect((await CredentialServices.testRepo!.list()).length, 1);
+  });
+
+  testWidgets('荣誉归属分段保持紧凑宽度', (tester) async {
+    await tester.pumpWidget(buildPage());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('credential-add')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('credential-edit-category-honor')));
+    await tester.pumpAndSettle();
+    final size = tester.getSize(
+      find.byKey(const ValueKey('credential-edit-ownership')),
+    );
+    expect(size.width, lessThan(240));
+  });
+
+  testWidgets('历史字符串颜色键不会导致再次进入或保存崩溃', (tester) async {
+    mockPrefs(<String, Object>{
+      'credentials_view':
+          '{"sortMode":"custom","direction":"desc","order":[1,2],'
+          '"colors":{"1":"cobalt"}}',
+    });
+    await tester.pumpWidget(buildPage());
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('credential-list')), findsOneWidget);
+    expect(find.text('注册安全工程师'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('credential-card-1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('credential-edit-save')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('credential-list')), findsOneWidget);
+    expect((await CredentialServices.testRepo!.list()).length, 2);
   });
 }

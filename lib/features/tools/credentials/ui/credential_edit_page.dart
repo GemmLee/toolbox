@@ -14,6 +14,7 @@ class CredentialEditPage extends StatefulWidget {
     this.repo,
     this.existing,
     this.saver,
+    this.deleter,
     this.today,
   });
 
@@ -22,6 +23,9 @@ class CredentialEditPage extends StatefulWidget {
 
   /// 测试注入：替换持久化动作。
   final Future<void> Function(CredentialInput input)? saver;
+
+  /// 测试注入：替换删除动作；默认直接调用仓库删除。
+  final Future<void> Function(Credential existing)? deleter;
 
   /// 测试注入：固定「今天」用于校验与日期上限。
   final DateTime? today;
@@ -43,6 +47,7 @@ class _CredentialEditPageState extends State<CredentialEditPage> {
   CredentialOwnership? _ownership;
   ValidityUnit? _validityUnit;
   bool _saving = false;
+  bool _deleting = false;
 
   DateTime get _today => widget.today ?? DateTime.now();
 
@@ -179,6 +184,49 @@ class _CredentialEditPageState extends State<CredentialEditPage> {
     }
   }
 
+  Future<void> _delete() async {
+    final existing = widget.existing;
+    if (existing == null) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(tr('删除记录')),
+        content: Text(trf('确定删除「{name}」？删除后无法恢复。', {
+          'name': existing.name,
+        })),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(tr('取消')),
+          ),
+          FilledButton(
+            key: const ValueKey('credential-delete-confirm'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(tr('删除')),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _deleting = true);
+    try {
+      final deleter = widget.deleter;
+      if (deleter != null) {
+        await deleter(existing);
+      } else {
+        final repo = widget.repo;
+        if (repo == null) throw StateError('缺少证件仓库');
+        await repo.delete(existing.id);
+      }
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    } catch (e) {
+      if (mounted) showToast(context, '${tr('删除失败')}：$e');
+    } finally {
+      if (mounted) setState(() => _deleting = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final expirable = _category.hasExpiry;
@@ -236,19 +284,22 @@ class _CredentialEditPageState extends State<CredentialEditPage> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                MiniSegmented<CredentialOwnership>(
-                  key: const ValueKey('credential-edit-ownership'),
-                  options: CredentialOwnership.values
-                      .map(
-                        (value) => MiniSegmentedOption<CredentialOwnership>(
-                          value: value,
-                          label: tr(value.label),
-                          key: ValueKey('credential-edit-ownership-${value.key}'),
-                        ),
-                      )
-                      .toList(),
-                  selected: _ownership ?? CredentialOwnership.individual,
-                  onChanged: (value) => setState(() => _ownership = value),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: MiniSegmented<CredentialOwnership>(
+                    key: const ValueKey('credential-edit-ownership'),
+                    options: CredentialOwnership.values
+                        .map(
+                          (value) => MiniSegmentedOption<CredentialOwnership>(
+                            value: value,
+                            label: tr(value.label),
+                            key: ValueKey('credential-edit-ownership-${value.key}'),
+                          ),
+                        )
+                        .toList(),
+                    selected: _ownership ?? CredentialOwnership.individual,
+                    onChanged: (value) => setState(() => _ownership = value),
+                  ),
                 ),
               ],
               const SizedBox(height: 12),
@@ -334,11 +385,30 @@ class _CredentialEditPageState extends State<CredentialEditPage> {
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: FilledButton.icon(
-            key: const ValueKey('credential-edit-save'),
-            icon: const Icon(Icons.save_outlined),
-            label: Text(tr('保存')),
-            onPressed: _saving ? null : _save,
+          child: Row(
+            children: <Widget>[
+              Expanded(
+                child: FilledButton.icon(
+                  key: const ValueKey('credential-edit-save'),
+                  icon: const Icon(Icons.save_outlined),
+                  label: Text(tr('保存')),
+                  onPressed: _saving || _deleting ? null : _save,
+                ),
+              ),
+              if (widget.existing != null) ...<Widget>[
+                const SizedBox(width: 12),
+                FilledButton.icon(
+                  key: const ValueKey('credential-edit-delete'),
+                  icon: const Icon(Icons.delete_outline),
+                  label: Text(tr('删除')),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Theme.of(context).colorScheme.error,
+                    foregroundColor: Theme.of(context).colorScheme.onError,
+                  ),
+                  onPressed: _saving || _deleting ? null : _delete,
+                ),
+              ],
+            ],
           ),
         ),
       ),
