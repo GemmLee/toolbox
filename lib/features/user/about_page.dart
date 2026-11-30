@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/platform/browser_opener.dart';
 import '../../core/settings/app_l10n.dart';
+import '../../core/settings/app_links.dart';
 import '../../core/settings/app_version.dart';
 import '../../core/settings/tool_texts.dart';
 import '../../core/widgets/app_widgets.dart';
@@ -26,21 +27,27 @@ class AboutPage extends StatefulWidget {
 }
 
 class _AboutPageState extends State<AboutPage> {
+  /// 快速上手只讲软件本身的基本操作；刷题助手点到为止，细节在搜题教程里。
   static const List<GuideItem> _gettingStarted = <GuideItem>[
     GuideItem(
+      Icons.dashboard_customize_outlined,
+      '整理工具',
+      '右上角「调整顺序」里拖动排序，拖到底部即收进「折叠工具栏」；长按工具卡可看占用与属性。',
+    ),
+    GuideItem(
+      Icons.cleaning_services_outlined,
+      '清理空间',
+      '「用户 → 存储空间 → 缓存」可逐项清理；长按工具卡能清除该工具的数据，题库、证件等建议先备份。',
+    ),
+    GuideItem(
+      Icons.palette_outlined,
+      '外观与语言',
+      '「用户 → 外观与语言」可切换深浅色、背景、主题色、字号与简繁 / 英文。',
+    ),
+    GuideItem(
       Icons.quiz_outlined,
-      '开始刷题',
-      '导入 JSON 题库后，在「刷题」页选题库即可练习或考试；断点续答会自动接上次的进度，答题卡可左右滑动跳题。',
-    ),
-    GuideItem(
-      Icons.image_search_outlined,
-      '三种搜题',
-      '拍照搜题、便捷搜题、智能搜题都从已导入的题库里找答案；权限、框选与首字母用法见「搜题 → 使用教程」。',
-    ),
-    GuideItem(
-      Icons.auto_awesome_outlined,
-      '把资料变成题库',
-      '「刷题 → 导入题库 → AI 导入」会调用内置题库转换技能（需自己的 API key），也可把该技能导出给其他 AI 工具；完整流程在搜题教程里。',
+      '刷题助手',
+      '在「下载」页获取题库 JSON，导入后即可练习、考试；搜题与 AI 导入见「搜题 → 使用教程」。',
     ),
     GuideItem(
       Icons.folder_open_outlined,
@@ -82,11 +89,11 @@ class _AboutPageState extends State<AboutPage> {
     ),
   ];
 
-  static const String _projectUrl = 'https://github.com/GemmLee/toolbox';
+  static const String _projectUrl = kProjectUrl;
 
-  Future<void> _openProject(BuildContext context) async {
+  Future<void> _openLink(BuildContext context, String url) async {
     final opener = widget.projectOpener ?? BrowserOpener();
-    final ok = await opener.open(_projectUrl);
+    final ok = await opener.open(url);
     if (!context.mounted) return;
     if (!ok) showToast(context, tr('无法打开浏览器，请检查系统设置'));
   }
@@ -95,6 +102,7 @@ class _AboutPageState extends State<AboutPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final l10n = AppL10n.of();
+    final linkColor = theme.colorScheme.primary;
     return Scaffold(
       appBar: AppBar(title: Text(l10n.aboutTitle)),
       body: ListView(
@@ -130,17 +138,19 @@ class _AboutPageState extends State<AboutPage> {
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
                       ),
-                      const SizedBox(width: 6),
-                      Tooltip(
-                        message: tr('项目主页'),
-                        child: InkWell(
-                          key: const ValueKey('about-github'),
-                          onTap: () => _openProject(context),
-                          child: GitHubIcon(
-                            size: 18,
-                            color: theme.colorScheme.primary,
-                          ),
-                        ),
+                      const SizedBox(width: 10),
+                      _LinkIcon(
+                        key: const ValueKey('about-github'),
+                        tooltip: tr('项目主页'),
+                        onTap: () => _openLink(context, _projectUrl),
+                        child: GitHubIcon(size: 18, color: linkColor),
+                      ),
+                      const SizedBox(width: 4),
+                      _LinkIcon(
+                        key: const ValueKey('about-website'),
+                        tooltip: tr('官方网站'),
+                        onTap: () => _openLink(context, kAppWebsiteUrl),
+                        child: Icon(Icons.language, size: 19, color: linkColor),
                       ),
                     ],
                   ),
@@ -163,7 +173,7 @@ class _AboutPageState extends State<AboutPage> {
             key: const ValueKey('about-guide-start'),
             icon: Icons.explore_outlined,
             title: tr('快速上手'),
-            subtitle: tr('刷题、搜题、导入文件与默认打开方式'),
+            subtitle: tr('折叠工具、清理空间、外观与刷题助手'),
             items: _gettingStarted,
           ),
           const SizedBox(height: 4),
@@ -505,6 +515,35 @@ class _UpdateCardState extends State<_UpdateCard> {
               ],
             ],
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 版本号旁的外链入口：图标 + 提示，水波限制在圆形内。
+class _LinkIcon extends StatelessWidget {
+  const _LinkIcon({
+    super.key,
+    required this.tooltip,
+    required this.onTap,
+    required this.child,
+  });
+
+  final String tooltip;
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: InkResponse(
+        onTap: onTap,
+        radius: 22,
+        child: Padding(
+          padding: const EdgeInsets.all(6),
+          child: child,
         ),
       ),
     );

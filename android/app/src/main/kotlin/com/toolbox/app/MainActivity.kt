@@ -1123,7 +1123,8 @@ class MainActivity : FlutterActivity() {
         map["sdkInt"] = Build.VERSION.SDK_INT
         map["release"] = Build.VERSION.RELEASE ?: ""
         map["kernel"] = readText("/proc/version")?.lineSequence()?.firstOrNull() ?: ""
-        map["uptimeMs"] = System.currentTimeMillis() - SystemClock.elapsedRealtime()
+        // 开机时刻（epoch 毫秒）：elapsedRealtime 含深度睡眠，差值即本次开机的墙上时钟时间。
+        map["bootTimeMs"] = System.currentTimeMillis() - SystemClock.elapsedRealtime()
         map["refreshRate"] = readRefreshRate()
         return map
     }

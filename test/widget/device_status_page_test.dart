@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:toolbox/features/tools/device_status/battery_detail_page.dart';
+import 'package:toolbox/features/tools/device_status/device_status_channel.dart';
 import 'package:toolbox/features/tools/device_status/device_status_page.dart';
 import '../support/test_env.dart';
 
@@ -86,12 +87,31 @@ void main() {
   });
 
   test('开机时长不足一天显示小时分钟，超过一天改显示天小时', () {
-    expect(formatUptime(const Duration(hours: 5, minutes: 30)),
-        '5 小时 30 分');
-    expect(formatUptime(const Duration(hours: 23, minutes: 59)),
-        '23 小时 59 分');
+    expect(formatUptime(const Duration(hours: 5, minutes: 30)), '5 小时 30 分');
+    expect(formatUptime(const Duration(hours: 23, minutes: 59)), '23 小时 59 分');
     expect(formatUptime(const Duration(hours: 24)), '1 天 0 小时');
-    expect(formatUptime(const Duration(hours: 49, minutes: 42)),
-        '2 天 1 小时');
+    expect(formatUptime(const Duration(hours: 49, minutes: 42)), '2 天 1 小时');
+  });
+
+  test('开机时长按「当前时间 − 开机时刻」推算，而不是把开机时刻当时长', () {
+    final now = DateTime(2026, 11, 30, 20);
+    final boot = now.subtract(const Duration(hours: 5, minutes: 30));
+
+    DeviceStaticInfo info(int bootTimeMs) => DeviceStaticInfo.fromMap(
+          <String, Object?>{
+            'model': 'Pixel',
+            'bootTimeMs': bootTimeMs,
+          },
+        );
+
+    expect(info(boot.millisecondsSinceEpoch).uptimeAt(now),
+        const Duration(hours: 5, minutes: 30));
+    // 数据缺失、开机时刻在未来（时钟被改过）、超过 10 年，都按 0 处理。
+    expect(info(0).uptimeAt(now), Duration.zero);
+    expect(
+        info(now.add(const Duration(days: 1)).millisecondsSinceEpoch)
+            .uptimeAt(now),
+        Duration.zero);
+    expect(info(1).uptimeAt(now), Duration.zero);
   });
 }

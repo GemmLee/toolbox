@@ -3,9 +3,10 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../../core/network/api_backoff.dart';
+import '../../core/settings/app_links.dart';
 
 /// 发布页入口：无 APK asset 或拉取失败时的兜底地址。
-const String kReleasePageUrl = 'https://github.com/GemmLee/toolbox/releases';
+const String kReleasePageUrl = '$kProjectUrl/releases';
 
 /// 一条 Release 更新信息：版本号来自 tag，下载地址来自 asset。
 class AppUpdateInfo {
@@ -78,6 +79,7 @@ class AppUpdateService {
 
   static const String kDefaultRepository = 'GemmLee/toolbox';
   static const String kApiBaseUrl = 'https://api.github.com';
+
   static const String backoffKey = 'app-update';
 
   final http.Client _client;
@@ -85,8 +87,7 @@ class AppUpdateService {
   final Duration timeout;
   final ApiBackoff backoff;
 
-  String get releaseApiUrl =>
-      '$kApiBaseUrl/repos/$repository/releases/latest';
+  String get releaseApiUrl => '$kApiBaseUrl/repos/$repository/releases/latest';
 
   Future<AppUpdateInfo> fetch() async {
     final cooling = backoff.message(backoffKey);

@@ -4,30 +4,27 @@ import '../../../../core/app_theme.dart';
 import '../../../../core/settings/tool_texts.dart';
 import '../../../../core/platform/browser_opener.dart';
 import '../../../../core/widgets/app_widgets.dart';
-import '../../../user/app_update_service.dart';
-import '../../../user/download_station_page.dart';
 import '../logic/quiz_remote_index.dart';
 import 'quiz_common.dart';
+import 'quiz_download_page.dart';
 import 'quiz_page.dart';
 import 'quiz_photo_search_page.dart';
 import 'quiz_quick_search_page.dart';
 import 'quiz_search_guide_page.dart';
 import 'quiz_smart_search_page.dart';
 
-/// 刷题助手外壳：底部导航切换「刷题」（原首页）与「搜题」。
+/// 刷题助手外壳：底部导航切换「刷题」「搜题」「下载」。
 ///
-/// 两页放在 [PageView] 里，可左右滑动切换；每页用 keep-alive 包住，
-/// 来回切换不会丢掉题库列表的滚动位置与筛选状态。
+/// 三页放在 [PageView] 里，可左右滑动切换；每页用 keep-alive 包住，
+/// 来回切换不会丢掉题库列表的滚动位置、筛选状态与已加载的线上题库。
 class QuizShell extends StatefulWidget {
   const QuizShell({
     super.key,
     this.downloadIndexService,
-    this.downloadUpdateService,
     this.downloadOpener,
   });
 
   final QuizIndexService? downloadIndexService;
-  final AppUpdateService? downloadUpdateService;
   final BrowserOpener? downloadOpener;
 
   @override
@@ -69,9 +66,7 @@ class _QuizShellState extends State<QuizShell> {
           const _KeepAlivePage(child: QuizSearchTabPage()),
           _KeepAlivePage(
             child: DownloadStationPage(
-              embedded: true,
               indexService: widget.downloadIndexService,
-              updateService: widget.downloadUpdateService,
               opener: widget.downloadOpener,
             ),
           ),

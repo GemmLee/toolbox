@@ -1508,16 +1508,18 @@ const Map<String, Map<String, String>> _table = <String, Map<String, String>>{
     '题库转换': '題庫轉換',
     '内置技能把 Word / Excel / 文本转成题库 JSON，步骤见「搜题 → 使用教程」。':
         '內建技能把 Word / Excel / 文字轉成題庫 JSON，步驟見「搜題 → 使用教學」。',
-    '刷题、搜题、导入文件与默认打开方式': '刷題、搜題、匯入檔案與預設開啟方式',
+    '折叠工具、清理空间、外观与刷题助手': '摺疊工具、清理空間、外觀與刷題助手',
     '刷题与搜题、阅读器、证件照、AI 助手': '刷題與搜題、閱讀器、證件照、AI 助手',
-    '开始刷题': '開始刷題',
-    '导入 JSON 题库后，在「刷题」页选题库即可练习或考试；断点续答会自动接上次的进度，答题卡可左右滑动跳题。':
-        '匯入 JSON 題庫後，在「刷題」頁選題庫即可練習或考試；斷點續答會自動接上次的進度，答題卡可左右滑動跳題。',
-    '拍照搜题、便捷搜题、智能搜题都从已导入的题库里找答案；权限、框选与首字母用法见「搜题 → 使用教程」。':
-        '拍照搜題、便捷搜題、智慧搜題都從已匯入的題庫裡找答案；權限、框選與首字母用法見「搜題 → 使用教學」。',
-    '把资料变成题库': '把資料變成題庫',
-    '「刷题 → 导入题库 → AI 导入」会调用内置题库转换技能（需自己的 API key），也可把该技能导出给其他 AI 工具；完整流程在搜题教程里。':
-        '「刷題 → 匯入題庫 → AI 匯入」會呼叫內建題庫轉換技能（需自己的 API key），也可把該技能匯出給其他 AI 工具；完整流程在搜題教學裡。',
+    '整理工具': '整理工具',
+    '右上角「调整顺序」里拖动排序，拖到底部即收进「折叠工具栏」；长按工具卡可看占用与属性。':
+        '右上角「調整順序」裡拖曳排序，拖到底部即收進「摺疊工具列」；長按工具卡可看佔用與屬性。',
+    '清理空间': '清理空間',
+    '「用户 → 存储空间 → 缓存」可逐项清理；长按工具卡能清除该工具的数据，题库、证件等建议先备份。':
+        '「使用者 → 儲存空間 → 快取」可逐項清理；長按工具卡能清除該工具的資料，題庫、證件等建議先備份。',
+    '「用户 → 外观与语言」可切换深浅色、背景、主题色、字号与简繁 / 英文。':
+        '「使用者 → 外觀與語言」可切換深淺色、背景、主題色、字號與簡繁 / 英文。',
+    '在「下载」页获取题库 JSON，导入后即可练习、考试；搜题与 AI 导入见「搜题 → 使用教程」。':
+        '在「下載」頁取得題庫 JSON，匯入後即可練習、考試；搜題與 AI 匯入見「搜題 → 使用教學」。',
     '导入文档与文件位置': '匯入文件與檔案位置',
     '在微信、QQ 里对 txt / json / md 选择「用其他应用打开」→ XMtools，按「用户 → 默认打开工具」的设置处理；文件统一进「用户 → 存储空间」。':
         '在微信、QQ 裡對 txt / json / md 選擇「用其他應用程式開啟」→ XMtools，按「使用者 → 預設開啟工具」的設定處理；檔案統一進「使用者 → 儲存空間」。',
@@ -1905,14 +1907,19 @@ const Map<String, Map<String, String>> _table = <String, Map<String, String>>{
     '下载新版本': '下載新版本',
     '正在打开…': '正在開啟…',
     '无法打开浏览器，请检查系统设置': '無法開啟瀏覽器，請檢查系統設定',
-    '下载站': '下載站',
-    '在线资源': '線上資源',
     '题库资源': '題庫資源',
     '安装包': '安裝包',
-    '下载安装包': '下載安裝包',
     '即将开放': '即將開放',
     '项目主页': '專案主頁',
-    '暂无在线资源，请稍后重试': '暫無線上資源，請稍後重試',
+    '官方网站': '官方網站',
+    '暂无可下载资源': '暫無可下載資源',
+    '连接资源站超时': '連接資源站逾時',
+    '无法连接资源站': '無法連接資源站',
+    '资源站暂时不可用，请稍后重试': '資源站暫時無法使用，請稍後重試',
+    '资源格式异常': '資源格式異常',
+    '网络请求失败，请稍后重试': '網路請求失敗，請稍後重試',
+    '{n} 个在线题库': '{n} 個線上題庫',
+    '共 {q} 题': '共 {q} 題',
   },
   'en': <String, String>{
     '蜜蜂黄': 'Bee Yellow',
@@ -3524,17 +3531,19 @@ const Map<String, Map<String, String>> _table = <String, Map<String, String>>{
     '题库转换': 'Bank converter',
     '内置技能把 Word / Excel / 文本转成题库 JSON，步骤见「搜题 → 使用教程」。':
         'The built-in skill turns Word / Excel / text into a bank JSON; see Search → How to use.',
-    '刷题、搜题、导入文件与默认打开方式':
-        'Quizzing, search, file imports and default open actions',
+    '折叠工具、清理空间、外观与刷题助手':
+        'Fold tools, free up space, appearance and quizzing',
     '刷题与搜题、阅读器、证件照、AI 助手': 'Quiz & search, reader, ID photo, AI assistant',
-    '开始刷题': 'Start quizzing',
-    '导入 JSON 题库后，在「刷题」页选题库即可练习或考试；断点续答会自动接上次的进度，答题卡可左右滑动跳题。':
-        'After importing a JSON bank, pick one on the Quiz page to practise or take an exam; progress resumes automatically and the answer sheet supports swipe paging.',
-    '拍照搜题、便捷搜题、智能搜题都从已导入的题库里找答案；权限、框选与首字母用法见「搜题 → 使用教程」。':
-        'All three search modes answer from imported banks; permissions, framing and initials are covered in Search → How to use.',
-    '把资料变成题库': 'Turn material into a bank',
-    '「刷题 → 导入题库 → AI 导入」会调用内置题库转换技能（需自己的 API key），也可把该技能导出给其他 AI 工具；完整流程在搜题教程里。':
-        'Quiz → Import bank → AI import runs the built-in converter skill (needs your own API key); you can also export that skill to another AI tool. Full steps are in the search tutorial.',
+    '整理工具': 'Organize tools',
+    '右上角「调整顺序」里拖动排序，拖到底部即收进「折叠工具栏」；长按工具卡可看占用与属性。':
+        'Drag to reorder under "Reorder" at the top right; drop a tool at the bottom to move it into "Collapsed tools". Long-press a tool card for its storage usage and details.',
+    '清理空间': 'Free up space',
+    '「用户 → 存储空间 → 缓存」可逐项清理；长按工具卡能清除该工具的数据，题库、证件等建议先备份。':
+        'User → Storage → Cache clears items one by one; long-press a tool card to wipe that tool\'s data. Back up banks and credentials first.',
+    '「用户 → 外观与语言」可切换深浅色、背景、主题色、字号与简繁 / 英文。':
+        'User → Appearance & language switches light/dark, background, theme colour, text size and Simplified / Traditional / English.',
+    '在「下载」页获取题库 JSON，导入后即可练习、考试；搜题与 AI 导入见「搜题 → 使用教程」。':
+        'Fetch bank JSON files on the Download page and import them to practise or take exams; search and AI import are covered in Search → How to use.',
     '导入文档与文件位置': 'Importing files & where they live',
     '在微信、QQ 里对 txt / json / md 选择「用其他应用打开」→ XMtools，按「用户 → 默认打开工具」的设置处理；文件统一进「用户 → 存储空间」。':
         'In WeChat or QQ choose "Open with" → XMtools for txt / json / md; the action follows User → Default open tool, and files are collected in User → Storage.',
@@ -3962,14 +3971,19 @@ const Map<String, Map<String, String>> _table = <String, Map<String, String>>{
     '下载新版本': 'Download update',
     '正在打开…': 'Opening…',
     '无法打开浏览器，请检查系统设置': 'Cannot open the browser. Check your system settings.',
-    '下载站': 'Download center',
-    '在线资源': 'Online resources',
     '题库资源': 'Question banks',
     '安装包': 'Installer',
-    '下载安装包': 'Download APK',
     '即将开放': 'Coming soon',
     '项目主页': 'Project home',
-    '暂无在线资源，请稍后重试': 'No online resources yet. Try again later.',
+    '官方网站': 'Website',
+    '暂无可下载资源': 'Nothing to download yet',
+    '连接资源站超时': 'Timed out reaching the resource site',
+    '无法连接资源站': 'Cannot reach the resource site',
+    '资源站暂时不可用，请稍后重试': 'Resource site unavailable. Try again later.',
+    '资源格式异常': 'Resource format error',
+    '网络请求失败，请稍后重试': 'Network request failed. Try again later.',
+    '{n} 个在线题库': '{n} online banks',
+    '共 {q} 题': '{q} questions',
   },
 };
 

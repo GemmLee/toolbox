@@ -8,10 +8,9 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:toolbox/core/widgets/app_widgets.dart';
 import 'package:toolbox/features/tools/quiz/data/quiz_repository.dart';
 import 'package:toolbox/features/tools/quiz/logic/quiz_remote_index.dart';
-import 'package:toolbox/features/user/app_update_service.dart';
-import 'package:toolbox/features/user/download_station_page.dart';
 import 'package:toolbox/features/tools/quiz/data/quiz_schema.dart';
 import 'package:toolbox/features/tools/quiz/ui/quiz_common.dart';
+import 'package:toolbox/features/tools/quiz/ui/quiz_download_page.dart';
 import 'package:toolbox/features/tools/quiz/ui/quiz_page.dart';
 import 'package:toolbox/features/tools/quiz/ui/quiz_search_guide_page.dart';
 import 'package:toolbox/features/tools/quiz/ui/quiz_shell.dart';
@@ -27,7 +26,7 @@ Future<QuizRepository> openShellRepo() async {
   return QuizRepository(db);
 }
 
-/// 下载栏用 mock 服务，避免 widget 测试发起真实网络请求。
+/// 下载栏用 mock 索引服务，避免 widget 测试发起真实网络请求。
 Widget buildShell() => QuizShell(
       downloadIndexService: QuizIndexService(
         client: MockClient((_) async => http.Response(
@@ -44,9 +43,6 @@ Widget buildShell() => QuizShell(
               200,
               headers: <String, String>{'content-type': 'application/json'},
             )),
-      ),
-      downloadUpdateService: AppUpdateService(
-        client: MockClient((_) async => http.Response('not found', 404)),
       ),
     );
 
@@ -108,7 +104,7 @@ void main() {
     expect(find.byKey(const ValueKey('smart-search-toggle')), findsOneWidget);
   });
 
-  testWidgets('第三栏「下载」展示题库资源与安装包入口', (tester) async {
+  testWidgets('第三栏「下载」只列题库，标题栏不被状态栏遮挡', (tester) async {
     await tester.pumpWidget(MaterialApp(home: QuizScope(child: buildShell())));
     await tester.pumpAndSettle();
 
@@ -122,7 +118,12 @@ void main() {
     expect(find.byType(DownloadStationPage), findsOneWidget);
     expect(find.text('题库资源'), findsOneWidget);
     expect(find.text('在线题库示例'), findsOneWidget);
-    expect(find.text('下载安装包'), findsOneWidget);
+    expect(find.text('下载安装包'), findsNothing);
+    // 与另外两页同高：标题栏在底部导航栏之上、页面最顶端之下。
+    final title = tester.getRect(find.text('题库资源'));
+    final nav = tester.getRect(find.byType(NavigationBar));
+    expect(title.top, greaterThanOrEqualTo(0));
+    expect(title.bottom, lessThan(nav.top));
   });
 
   testWidgets('搜题页底部常驻免责小字', (tester) async {

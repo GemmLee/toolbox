@@ -50,10 +50,8 @@ class _DeviceStatusPageState extends State<DeviceStatusPage> {
   /// child，状态必须由页面持有，卡片只订阅，避免滚动 / 刷新时丢诊断结果。
   /// 两张网络卡片各自只跑自己那部分：IP 检测不测速、测速不查 IP 情报，
   /// 一次点击不会同时发起两套外网请求。
-  final _ipController =
-      IpDiagnosisController(scope: DiagnosisScope.ip);
-  final _speedController =
-      IpDiagnosisController(scope: DiagnosisScope.speed);
+  final _ipController = IpDiagnosisController(scope: DiagnosisScope.ip);
+  final _speedController = IpDiagnosisController(scope: DiagnosisScope.speed);
 
   /// 防止 1 秒轮询与下拉刷新并发，避免快照乱序覆盖。
   bool _inFlight = false;
@@ -316,9 +314,8 @@ class _DeviceStatusPageState extends State<DeviceStatusPage> {
     final temp = snapshot?.cpuTemp ?? 0;
     return SectionCard(
       title: trf('CPU（{n} 核）', {'n': cores.length}),
-      subtitle: temp > 0
-          ? '${tr('温度')} ${formatMoney(temp, digits: 1)}℃'
-          : null,
+      subtitle:
+          temp > 0 ? '${tr('温度')} ${formatMoney(temp, digits: 1)}℃' : null,
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -530,7 +527,7 @@ class _DeviceStatusPageState extends State<DeviceStatusPage> {
     final info = _static;
     if (info == null) return const SizedBox.shrink();
     final fpsText = _fps > 0 ? '≈${_fps.toStringAsFixed(0)} FPS' : tr('测量中');
-    final uptimeText = formatUptime(Duration(milliseconds: info.uptimeMs));
+    final uptimeText = formatUptime(info.uptimeAt(DateTime.now()));
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),

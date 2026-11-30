@@ -32,7 +32,6 @@ void main() {
 
     // 入口卡只显示标题与一行概述，具体条目不在首屏展开。
     expect(find.text('快速上手'), findsOneWidget);
-    expect(find.text('常用工具'), findsOneWidget);
     expect(find.text('找工具'), findsNothing);
     expect(find.text('刷题助手'), findsNothing);
 
@@ -41,9 +40,15 @@ void main() {
       tester.getCenter(find.text('反馈与建议')).dy,
       lessThan(tester.getCenter(find.text('快速上手')).dy),
     );
+    await tester.scrollUntilVisible(
+      find.text('常用工具'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('常用工具'), findsOneWidget);
   });
 
-  testWidgets('快速上手以刷题为核心，导入题库教程已移到搜题页', (tester) async {
+  testWidgets('快速上手讲软件基本操作，刷题助手只占一条', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: AboutPage()));
     await tester.pumpAndSettle();
 
@@ -51,19 +56,21 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(AboutGuidePage), findsOneWidget);
-    expect(find.text('开始刷题'), findsOneWidget);
-    expect(find.text('三种搜题'), findsOneWidget);
-    expect(find.text('把资料变成题库'), findsOneWidget);
+    expect(find.text('整理工具'), findsOneWidget);
+    expect(find.text('清理空间'), findsOneWidget);
+    expect(find.text('外观与语言'), findsOneWidget);
     expect(find.text('导入文档与文件位置'), findsOneWidget);
+    // 刷题相关只剩一条，且指向搜题教程，不再展开导入流程。
+    expect(find.text('刷题助手'), findsOneWidget);
     expect(find.textContaining('搜题 → 使用教程'), findsOneWidget);
-    // 独立的「导入题库」教程已从关于页移除，改到搜题教程里。
+    expect(find.text('开始刷题'), findsNothing);
+    expect(find.text('三种搜题'), findsNothing);
+    expect(find.text('把资料变成题库'), findsNothing);
     expect(find.text('导入题库'), findsNothing);
-    expect(find.text('找工具'), findsNothing);
-    // 首条是「开始刷题」。
-    expect(
-      tester.getCenter(find.text('开始刷题')).dy,
-      lessThan(tester.getCenter(find.text('三种搜题')).dy),
-    );
+    // 基本操作排在最前，刷题助手在其后。
+    final organize = tester.getCenter(find.text('整理工具')).dy;
+    final quiz = tester.getCenter(find.text('刷题助手')).dy;
+    expect(organize, lessThan(quiz));
   });
 
   testWidgets('常用工具入口点进去后展示刷题、搜题与证件照', (tester) async {
@@ -176,6 +183,17 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(opened, <String>['https://github.com/GemmLee/toolbox']);
+
+    // 紧随其后的网页图标跳转到官网。
+    final github = tester.getRect(find.byKey(const ValueKey('about-github')));
+    final website = tester.getRect(find.byKey(const ValueKey('about-website')));
+    expect(website.left, greaterThan(github.right));
+
+    await tester.tap(find.byKey(const ValueKey('about-website')));
+    await tester.pumpAndSettle();
+
+    expect(opened.last, 'https://xmhome.ljm123aaa.workers.dev/');
+    expect(opened, hasLength(2));
   });
 
   testWidgets('切换到英文后入口卡与详情页文案同步切换', (tester) async {
@@ -201,8 +219,9 @@ void main() {
 
     await tester.tap(start);
     await tester.pumpAndSettle();
-    expect(find.text('Start quizzing'), findsOneWidget);
-    expect(find.text('Three search modes'), findsOneWidget);
+    expect(find.text('Organize tools'), findsOneWidget);
+    expect(find.text('Free up space'), findsOneWidget);
+    expect(find.text('Start quizzing'), findsNothing);
     expect(find.text('Typhoon alerts'), findsNothing);
   });
 }

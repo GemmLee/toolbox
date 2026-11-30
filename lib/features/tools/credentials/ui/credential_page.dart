@@ -117,8 +117,10 @@ class _CredentialPageState extends State<CredentialPage> {
 
   Future<void> _setColor(Credential credential) async {
     final current = _prefs.colors[credential.id];
-    final index = CredentialCardColor.values.indexWhere((color) => color.key == current);
-    final next = CredentialCardColor.values[(index + 1) % CredentialCardColor.values.length];
+    final index =
+        CredentialCardColor.values.indexWhere((color) => color.key == current);
+    final next = CredentialCardColor
+        .values[(index + 1) % CredentialCardColor.values.length];
     final colors = Map<int, String>.from(_prefs.colors)
       ..[credential.id] = next.key;
     final prefs = _prefs.copyWith(colors: colors);
@@ -165,12 +167,14 @@ class _CredentialPageState extends State<CredentialPage> {
     final visible = _visible;
     final now = DateTime.now();
     final expiring = _all.where((item) {
-      final state = credentialExpiryOf(item.category, item.expiresAt, today: now).state;
+      final state =
+          credentialExpiryOf(item.category, item.expiresAt, today: now).state;
       return state == CredentialExpiryState.expiring ||
           state == CredentialExpiryState.today;
     }).length;
     final expired = _all.where((item) {
-      return credentialExpiryOf(item.category, item.expiresAt, today: now).state ==
+      return credentialExpiryOf(item.category, item.expiresAt, today: now)
+              .state ==
           CredentialExpiryState.expired;
     }).length;
 
@@ -187,7 +191,8 @@ class _CredentialPageState extends State<CredentialPage> {
                 : () async {
                     final restored = await Navigator.of(context).push<bool>(
                       MaterialPageRoute<bool>(
-                        builder: (context) => CredentialBackupPage(repo: _repo!),
+                        builder: (context) =>
+                            CredentialBackupPage(repo: _repo!),
                       ),
                     );
                     if (restored == true) await _reload();
@@ -242,7 +247,10 @@ class _CredentialPageState extends State<CredentialPage> {
                   key: const ValueKey('credential-filter'),
                   expanded: false,
                   options: <MiniSegmentedOption<CredentialCategory?>>[
-                    MiniSegmentedOption(value: null, label: tr('全部'), key: const ValueKey('credential-filter-all')),
+                    MiniSegmentedOption(
+                        value: null,
+                        label: tr('全部'),
+                        key: const ValueKey('credential-filter-all')),
                     ...CredentialCategory.values.map(
                       (category) => MiniSegmentedOption<CredentialCategory?>(
                         value: category,
@@ -279,7 +287,9 @@ class _CredentialPageState extends State<CredentialPage> {
               if (_prefs.sortMode != CredentialSortMode.custom)
                 IconButton(
                   key: const ValueKey('credential-sort-direction'),
-                  tooltip: _prefs.direction == CredentialSortDirection.desc ? tr('降序') : tr('升序'),
+                  tooltip: _prefs.direction == CredentialSortDirection.desc
+                      ? tr('降序')
+                      : tr('升序'),
                   icon: Icon(
                     _prefs.direction == CredentialSortDirection.desc
                         ? Icons.arrow_downward
@@ -315,7 +325,8 @@ class _CredentialPageState extends State<CredentialPage> {
                   label: tr('已逾期'),
                   compact: true,
                   labelFirst: true,
-                  valueColor: expired > 0 ? Theme.of(context).colorScheme.error : null,
+                  valueColor:
+                      expired > 0 ? Theme.of(context).colorScheme.error : null,
                 ),
               ),
               Expanded(
@@ -332,7 +343,9 @@ class _CredentialPageState extends State<CredentialPage> {
         Expanded(
           child: visible.isEmpty
               ? EmptyState(
-                  icon: _all.isEmpty ? Icons.credit_card_outlined : Icons.search_off,
+                  icon: _all.isEmpty
+                      ? Icons.credit_card_outlined
+                      : Icons.search_off,
                   title: _all.isEmpty ? tr('暂无证件与资格记录') : tr('未找到匹配记录'),
                   text: tr('点右下角加号新增一条记录'),
                 )
@@ -363,6 +376,7 @@ class _CredentialPageState extends State<CredentialPage> {
       }
       return card;
     }
+
     if (reorderable) {
       return ReorderableListView.builder(
         key: const ValueKey('credential-list'),
@@ -370,6 +384,9 @@ class _CredentialPageState extends State<CredentialPage> {
         itemCount: visible.length,
         itemBuilder: itemBuilder,
         onReorder: _reorder,
+        // 拖动代理层不做任何包裹：卡片自身已带圆角与实色底，
+        // 额外 Material / 阴影会在浮起时形成突兀的矩形块。
+        proxyDecorator: (child, index, animation) => child,
       );
     }
     return ListView.builder(
@@ -399,7 +416,8 @@ class _CredentialCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final expiry = credentialExpiryOf(credential.category, credential.expiresAt);
+    final expiry =
+        credentialExpiryOf(credential.category, credential.expiresAt);
     final tone = color.color;
     final surface = scheme.surface;
     final showExpiry =
@@ -421,6 +439,8 @@ class _CredentialCard extends StatelessWidget {
         child: Container(
           height: 96,
           decoration: BoxDecoration(
+            // 拖动代理层里 Card 的裁剪会失效，圆角必须由卡片自身保证。
+            borderRadius: BorderRadius.circular(12),
             gradient: LinearGradient(
               colors: <Color>[
                 Color.lerp(surface, tone, 0.16)!,

@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
-import '../../../../core/settings/settings_controller.dart';
 import '../../../../core/settings/tool_texts.dart';
 import '../../../../core/widgets/app_widgets.dart';
 import '../../link_parser/download_manager.dart';
@@ -12,8 +11,9 @@ import '../logic/quiz_import.dart';
 import '../logic/quiz_remote_index.dart';
 import 'quiz_common.dart';
 import 'quiz_import_page.dart';
+import 'quiz_resource_url_dialog.dart';
 
-/// 在线题库：从 R2 读取 index.json，列出文件并按需下载、导入。
+/// 在线题库：读取线上 index.json，列出文件并按需下载、导入。
 ///
 /// [service] / [cache] / [download] 均可注入，便于 widget 测试不碰真实 I/O。
 class QuizRemotePage extends StatefulWidget {
@@ -47,11 +47,7 @@ class _QuizRemotePageState extends State<QuizRemotePage> {
   @override
   void initState() {
     super.initState();
-    final override = SettingsController.instance.quizResourceBaseUrl;
-    final baseUrl = override.isEmpty
-        ? QuizIndexService.kDefaultQuizResourceBaseUrl
-        : override;
-    _service = widget._service ?? QuizIndexService(baseUrl: baseUrl);
+    _service = widget._service ?? QuizIndexService.defaultChain();
     _cache = widget._cache ?? QuizIndexCache();
     _load(useCacheFirst: true);
   }
@@ -62,7 +58,10 @@ class _QuizRemotePageState extends State<QuizRemotePage> {
     super.dispose();
   }
 
+  /// [useCacheFirst] 只在首次进入时为 true；其余都是用户主动刷新，
+  /// 先清掉失败冷却，点了刷新就该真的再试一次。
   Future<void> _load({required bool useCacheFirst}) async {
+    if (!useCacheFirst) _service.backoff.reset();
     if (useCacheFirst) {
       final cached = await _cache.read();
       if (cached != null && cached.isNotEmpty && mounted) {
@@ -133,8 +132,9 @@ class _QuizRemotePageState extends State<QuizRemotePage> {
 
   Future<DownloadTask> _enqueue(QuizRemoteFile file) async {
     await DownloadManager.instance.ensureLoaded();
+    // 索引可能来自备用站点，下载要跟着走同一个站。
     return DownloadManager.instance.enqueue(
-      url: file.downloadUrl(_service.baseUrl),
+      url: file.downloadUrl(_service.usedBaseUrl),
       name: file.file,
       platform: '在线题库',
       size: file.size,
@@ -142,45 +142,12 @@ class _QuizRemotePageState extends State<QuizRemotePage> {
   }
 
   Future<void> _editBaseUrl() async {
-    final controller = TextEditingController(
-      text: SettingsController.instance.quizResourceBaseUrl.isEmpty
-          ? QuizIndexService.kDefaultQuizResourceBaseUrl
-          : SettingsController.instance.quizResourceBaseUrl,
-    );
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(tr('资源域名')),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(hintText: 'https://...'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(tr('取消')),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(tr('保存')),
-          ),
-        ],
-      ),
-    );
-    controller.dispose();
-    if (saved != true) return;
-    final value = controller.text.trim();
-    final effective =
-        value == QuizIndexService.kDefaultQuizResourceBaseUrl ? '' : value;
-    await SettingsController.instance.setQuizResourceBaseUrl(effective);
-    if (!mounted) return;
-    setState(() {
-      _service = QuizIndexService(
-          baseUrl: value.isEmpty
-              ? QuizIndexService.kDefaultQuizResourceBaseUrl
-              : value);
-    });
+    final value = await showResourceBaseUrlDialog(context);
+    final service = await applyResourceBaseUrl(value);
+    if (service == null || !mounted) return;
+    final previous = _service;
+    setState(() => _service = service);
+    if (!identical(previous, widget._service)) previous.dispose();
     _load(useCacheFirst: false);
   }
 

@@ -4,6 +4,9 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../../../../core/network/api_backoff.dart';
+import '../../../../core/settings/app_links.dart';
+import '../../../../core/settings/settings_controller.dart';
+import '../../../../core/settings/tool_texts.dart';
 import '../../../../core/storage/local_store.dart';
 
 /// 一条可下载文件（与 quiz-bank/index.json 的 files[] 对应）。
@@ -107,22 +110,71 @@ class QuizIndexException implements Exception {
   String toString() => message;
 }
 
-/// 题库索引服务：拉取并解析 index.json。
+/// 单个站点的失败原因，只在服务内部流转，全部站点都失败后才对外抛出。
+class _FetchFailure implements Exception {
+  const _FetchFailure({
+    required this.message,
+    this.statusCode,
+    this.retryAfter,
+  });
+
+  final String message;
+  final int? statusCode;
+  final int? retryAfter;
+
+  QuizIndexException get exception => QuizIndexException(message);
+}
+
+/// 题库索引服务：依次尝试 [baseUrl]、[fallbackBaseUrl]，取到即止。
 class QuizIndexService {
   QuizIndexService({
     http.Client? client,
     this.baseUrl = kDefaultQuizResourceBaseUrl,
     this.fallbackBaseUrl = '',
-    this.timeout = const Duration(seconds: 15),
+    this.timeout = const Duration(seconds: 8),
     ApiBackoff? backoff,
   })  : _client = client ?? http.Client(),
         backoff = backoff ?? ApiBackoff();
 
+  /// 线上题库的默认取用链：用户自填的「资源域名」优先，其次资源站，最后 R2。
+  factory QuizIndexService.defaultChain({http.Client? client}) {
+    final override = baseUrlOverride;
+    if (override.isNotEmpty) {
+      return QuizIndexService(
+        client: client,
+        baseUrl: override,
+        fallbackBaseUrl: kDefaultQuizResourceBaseUrl,
+      );
+    }
+    return QuizIndexService(
+      client: client,
+      baseUrl: kPagesResourceBaseUrl,
+      fallbackBaseUrl: kDefaultQuizResourceBaseUrl,
+    );
+  }
+
   static const String kDefaultQuizResourceBaseUrl =
       'https://xmonline-sgcc.r2.dev';
-  static const String kPagesResourceBaseUrl = 'https://xmhome.ljm123aaa.workers.dev/';
+  static const String kPagesResourceBaseUrl = kAppWebsiteUrl;
   static const String indexDir = 'quiz-bank';
   static const String indexFile = 'index.json';
+
+  /// 用户自填的资源域名；空串表示使用内置站点。
+  static String get baseUrlOverride =>
+      SettingsController.instance.quizResourceBaseUrl.trim();
+
+  /// 记住资源域名：留空或填内置站点都视为恢复默认。
+  static Future<void> saveBaseUrlOverride(String value) async {
+    final trimmed = value.trim();
+    final isDefault = trimmed.isEmpty ||
+        trimmed == kDefaultQuizResourceBaseUrl ||
+        _stripSlash(trimmed) == _stripSlash(kPagesResourceBaseUrl);
+    await SettingsController.instance
+        .setQuizResourceBaseUrl(isDefault ? '' : trimmed);
+  }
+
+  static String _stripSlash(String url) =>
+      url.endsWith('/') ? url.substring(0, url.length - 1) : url;
 
   final http.Client _client;
   final String baseUrl;
@@ -142,21 +194,31 @@ class QuizIndexService {
 
   String get indexUrl => _indexUrlFor(baseUrl);
 
+  /// 逐个站点尝试；全部失败只记一次退避，并把最后站点的状态带回。
   Future<List<QuizRemoteFile>> fetch() async {
     final cooling = backoff.message('quiz-index');
     if (cooling != null) throw QuizIndexException(cooling);
-    try {
-      final files = await _fetchFrom(baseUrl);
-      _usedBaseUrl = baseUrl;
-      backoff.noteSuccess('quiz-index');
-      return files;
-    } catch (_) {
-      if (fallbackBaseUrl.isEmpty || fallbackBaseUrl == baseUrl) rethrow;
-      final files = await _fetchFrom(fallbackBaseUrl);
-      _usedBaseUrl = fallbackBaseUrl;
-      backoff.noteSuccess('quiz-index');
-      return files;
+    final candidates = <String>{
+      baseUrl,
+      if (fallbackBaseUrl.isNotEmpty) fallbackBaseUrl,
+    };
+    _FetchFailure? last;
+    for (final base in candidates) {
+      try {
+        final files = await _fetchFrom(base);
+        _usedBaseUrl = base;
+        backoff.noteSuccess('quiz-index');
+        return files;
+      } on _FetchFailure catch (e) {
+        last = e;
+      }
     }
+    backoff.noteFailure(
+      'quiz-index',
+      statusCode: last?.statusCode,
+      retryAfter: last?.retryAfter,
+    );
+    throw last?.exception ?? QuizIndexException(tr('网络请求失败，请稍后重试'));
   }
 
   Future<List<QuizRemoteFile>> _fetchFrom(String base) async {
@@ -167,46 +229,33 @@ class QuizIndexService {
         'Accept': 'application/json',
       }).timeout(timeout);
     } on TimeoutException {
-      backoff.noteFailure('quiz-index');
-      throw const QuizIndexException('请求超时，请稍后重试');
+      throw _FetchFailure(message: tr('连接资源站超时'));
     } catch (_) {
-      backoff.noteFailure('quiz-index');
-      throw const QuizIndexException('网络请求失败，请稍后重试');
+      throw _FetchFailure(message: tr('无法连接资源站'));
     }
     if (resp.statusCode != 200) {
-      backoff.noteFailure(
-        'quiz-index',
+      throw _FetchFailure(
+        message: tr('资源站暂时不可用，请稍后重试'),
         statusCode: resp.statusCode,
         retryAfter: parseRetryAfter(resp.headers['retry-after']),
       );
-      throw const QuizIndexException('资源加载失败，请稍后重试');
     }
     final body = utf8.decode(resp.bodyBytes, allowMalformed: true);
     Object? decoded;
     try {
       decoded = jsonDecode(body);
     } on FormatException {
-      backoff.noteFailure('quiz-index');
-      throw const QuizIndexException('资源格式异常');
+      throw _FetchFailure(message: tr('资源格式异常'));
     }
-    if (decoded is! Map) {
-      backoff.noteFailure('quiz-index');
-      throw const QuizIndexException('资源格式异常');
-    }
+    if (decoded is! Map) throw _FetchFailure(message: tr('资源格式异常'));
     final files = decoded['files'];
-    if (files is! List) {
-      backoff.noteFailure('quiz-index');
-      throw const QuizIndexException('暂无可下载资源');
-    }
+    if (files is! List) throw _FetchFailure(message: tr('暂无可下载资源'));
     final result = files
         .whereType<Map>()
         .map((e) => QuizRemoteFile.fromJson(Map<String, dynamic>.from(e)))
         .where((f) => f.file.isNotEmpty && f.title.isNotEmpty)
         .toList(growable: false);
-    if (result.isEmpty) {
-      backoff.noteFailure('quiz-index');
-      throw const QuizIndexException('暂无可下载资源');
-    }
+    if (result.isEmpty) throw _FetchFailure(message: tr('暂无可下载资源'));
     return result;
   }
 

@@ -17,7 +17,7 @@ class DeviceStaticInfo {
     required this.sdkInt,
     required this.release,
     required this.kernel,
-    required this.uptimeMs,
+    required this.bootTimeMs,
     required this.refreshRate,
   });
 
@@ -31,8 +31,21 @@ class DeviceStaticInfo {
   final int sdkInt;
   final String release;
   final String kernel;
-  final int uptimeMs;
+
+  /// 开机时刻（epoch 毫秒），不是时长；已开机多久用 [uptimeAt] 按当前时间推算。
+  final int bootTimeMs;
   final double refreshRate;
+
+  /// 上限按 10 年算，超出视为时钟被改过或数据无效。
+  static const int _maxUptimeMs = 315360000000;
+
+  /// 到 [now] 为止已开机多久；数据缺失或不合理时按 0 处理。
+  Duration uptimeAt(DateTime now) {
+    if (bootTimeMs <= 0) return Duration.zero;
+    final ms = now.millisecondsSinceEpoch - bootTimeMs;
+    if (ms <= 0 || ms > _maxUptimeMs) return Duration.zero;
+    return Duration(milliseconds: ms);
+  }
 
   factory DeviceStaticInfo.fromMap(Map<dynamic, dynamic> map) {
     String str(String key) => (map[key] as String?) ?? '';
@@ -47,7 +60,7 @@ class DeviceStaticInfo {
       sdkInt: (map['sdkInt'] as num?)?.toInt() ?? 0,
       release: str('release'),
       kernel: str('kernel'),
-      uptimeMs: (map['uptimeMs'] as num?)?.toInt() ?? 0,
+      bootTimeMs: (map['bootTimeMs'] as num?)?.toInt() ?? 0,
       refreshRate: (map['refreshRate'] as num?)?.toDouble() ?? 60,
     );
   }

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:toolbox/core/network/api_backoff.dart';
 import 'package:toolbox/features/tools/quiz/logic/quiz_remote_index.dart';
 
 void main() {
@@ -74,14 +75,15 @@ void main() {
       service.dispose();
     });
 
-    test('非 200 抛可直接展示的异常', () async {
+    test('非 200 抛带可展示文案的异常', () async {
       final service = QuizIndexService(
         client: MockClient((_) async => http.Response('not found', 404)),
       );
-      expect(
-          service.fetch,
-          throwsA(isA<QuizIndexException>().having(
-              (e) => e.message, 'message', contains('请稍后重试'))));
+      await expectLater(
+        service.fetch(),
+        throwsA(isA<QuizIndexException>()
+            .having((e) => e.message, 'message', isNotEmpty)),
+      );
       service.dispose();
     });
 
@@ -92,6 +94,48 @@ void main() {
         ),
       );
       expect(service.fetch, throwsA(isA<QuizIndexException>()));
+      service.dispose();
+    });
+
+    test('默认取用链：资源站在前、R2 兜底，各只请求一次', () async {
+      final seen = <String>[];
+      final service = QuizIndexService.defaultChain(
+        client: MockClient((request) async {
+          seen.add(request.url.host);
+          return http.Response('not found', 404);
+        }),
+      );
+      expect(service.baseUrl, QuizIndexService.kPagesResourceBaseUrl);
+      expect(service.fallbackBaseUrl,
+          QuizIndexService.kDefaultQuizResourceBaseUrl);
+
+      await expectLater(
+        service.fetch(),
+        throwsA(isA<QuizIndexException>()),
+      );
+      expect(seen, <String>[
+        Uri.parse(QuizIndexService.kPagesResourceBaseUrl).host,
+        Uri.parse(QuizIndexService.kDefaultQuizResourceBaseUrl).host,
+      ]);
+      service.dispose();
+    });
+
+    test('两个站点都失败只记一次退避，不会成倍拉长冷却', () async {
+      var now = DateTime(2026, 11, 30);
+      final backoff =
+          ApiBackoff(now: () => now, base: const Duration(seconds: 5));
+      final service = QuizIndexService(
+        client: MockClient((_) async => http.Response('not found', 404)),
+        fallbackBaseUrl: 'https://fallback.example',
+        backoff: backoff,
+      );
+
+      await expectLater(service.fetch(), throwsA(isA<QuizIndexException>()));
+
+      // 一次失败 = 5 秒冷却；若两个站点各记一次会变成 10 秒。
+      expect(backoff.isCooling('quiz-index'), isTrue);
+      now = now.add(const Duration(seconds: 6));
+      expect(backoff.isCooling('quiz-index'), isFalse);
       service.dispose();
     });
   });

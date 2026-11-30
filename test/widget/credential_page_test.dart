@@ -102,10 +102,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('credential-sort-acquired')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('credential-sort-direction')), findsOneWidget);
+    expect(find.byKey(const ValueKey('credential-sort-direction')),
+        findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('credential-sort-direction')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('credential-sort-acquired')), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('credential-sort-acquired')), findsOneWidget);
   });
 
   testWidgets('新增记录后返回首页可见', (tester) async {
@@ -129,10 +131,13 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('credential-add')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('credential-edit-category-honor')));
+    await tester
+        .tap(find.byKey(const ValueKey('credential-edit-category-honor')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('credential-edit-honor-type')), findsOneWidget);
-    expect(find.byKey(const ValueKey('credential-edit-ownership-team')), findsOneWidget);
+    expect(find.byKey(const ValueKey('credential-edit-honor-type')),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey('credential-edit-ownership-team')),
+        findsOneWidget);
     expect(find.byKey(const ValueKey('credential-edit-expires')), findsNothing);
   });
 
@@ -142,9 +147,12 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('credential-add')));
     await tester.pumpAndSettle();
     // 日期字段只读，测试直接改 controller 模拟选中的日期。
-    tester.widget<TextField>(
-      find.byKey(const ValueKey('credential-edit-acquired')),
-    ).controller!.text = '2024-01-31';
+    tester
+        .widget<TextField>(
+          find.byKey(const ValueKey('credential-edit-acquired')),
+        )
+        .controller!
+        .text = '2024-01-31';
     await tester.enterText(
       find.byKey(const ValueKey('credential-edit-validity')),
       '1',
@@ -161,7 +169,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('credential-card-1')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('credential-edit-delete')), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('credential-edit-delete')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('credential-edit-delete')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('credential-delete-confirm')));
@@ -175,7 +184,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('credential-add')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('credential-edit-category-honor')));
+    await tester
+        .tap(find.byKey(const ValueKey('credential-edit-category-honor')));
     await tester.pumpAndSettle();
     final size = tester.getSize(
       find.byKey(const ValueKey('credential-edit-ownership')),
@@ -183,11 +193,23 @@ void main() {
     expect(size.width, lessThan(240));
   });
 
+  testWidgets('卡片自带圆角，不依赖拖拽代理层裁剪', (tester) async {
+    await tester.pumpWidget(buildPage());
+    await tester.pumpAndSettle();
+    final container = tester.widget<Container>(
+      find.ancestor(
+        of: find.text('注册安全工程师'),
+        matching: find.byType(Container),
+      ),
+    );
+    expect((container.decoration as BoxDecoration?)?.borderRadius, isNotNull);
+  });
+
   testWidgets('历史字符串颜色键不会导致再次进入或保存崩溃', (tester) async {
     mockPrefs(<String, Object>{
       'credentials_view':
           '{"sortMode":"custom","direction":"desc","order":[1,2],'
-          '"colors":{"1":"cobalt"}}',
+              '"colors":{"1":"cobalt"}}',
     });
     await tester.pumpWidget(buildPage());
     await tester.pumpAndSettle();
