@@ -309,6 +309,11 @@ const Map<String, Map<String, String>> _table = <String, Map<String, String>>{
     '设置': '設定',
     '导入题库': '匯入題庫',
     'Excel 导入': 'Excel 匯入',
+    '支持 .xls / .xlsx / .xlsm 表格': '支援 .xls / .xlsx / .xlsm 試算表',
+    '刷题助手导入': '刷題助手匯入',
+    '把每行一题的表格转换成题库，确认后写入': '將每列一題的試算表轉換為題庫，確認後寫入',
+    '按表格导入失败：{e}，已打开文字阅读器': '依試算表匯入失敗：{e}，已開啟文字閱讀器',
+    '读取 xls 失败：{e}': '讀取 xls 失敗：{e}',
     '支持 .json / .xlsx': '支援 .json / .xlsx',
     '支持 .json 题库文件与 .xlsx 表格（每行一题）': '支援 .json 題庫檔與 .xlsx 試算表（每列一題）',
     '也可把 Word / 文本交给内置「题库转换」技能转成题库': '也可把 Word / 文字交給內建「題庫轉換」技能轉成題庫',
@@ -325,8 +330,7 @@ const Map<String, Map<String, String>> _table = <String, Map<String, String>>{
     '答案无法识别，已跳过': '答案無法辨識，已略過',
     '单选题有多个答案，已跳过': '單選題有多個答案，已略過',
     '缺少选项，已跳过': '缺少選項，已略過',
-    '不是有效的 xlsx 文件（应为 Office OpenXML 压缩包）':
-        '不是有效的 xlsx 檔案（應為 Office OpenXML 壓縮檔）',
+    '不是有效的表格文件（仅支持 xls / xlsx / xlsm）': '不是有效的試算表檔案（僅支援 xls / xlsx / xlsm）',
     'Excel 中没有工作表': 'Excel 中沒有工作表',
     'Excel 中没有数据': 'Excel 中沒有資料',
     '转换失败：{e}': '轉換失敗：{e}',
@@ -2224,6 +2228,13 @@ const Map<String, Map<String, String>> _table = <String, Map<String, String>>{
     '设置': 'Settings',
     '导入题库': 'Import bank',
     'Excel 导入': 'Excel import',
+    '支持 .xls / .xlsx / .xlsm 表格': 'Supports .xls / .xlsx / .xlsm sheets',
+    '刷题助手导入': 'Import via Quiz Helper',
+    '把每行一题的表格转换成题库，确认后写入':
+        'Convert a one-question-per-row sheet into a bank, then confirm to save',
+    '按表格导入失败：{e}，已打开文字阅读器':
+        'Sheet import failed: {e}; opened the text reader instead',
+    '读取 xls 失败：{e}': 'Failed to read xls: {e}',
     '支持 .json / .xlsx': 'Supports .json / .xlsx',
     '支持 .json 题库文件与 .xlsx 表格（每行一题）':
         'Supports .json bank files and .xlsx sheets (one question per row)',
@@ -2243,8 +2254,8 @@ const Map<String, Map<String, String>> _table = <String, Map<String, String>>{
     '答案无法识别，已跳过': 'Unrecognized answer, skipped',
     '单选题有多个答案，已跳过': 'Single-choice with multiple answers, skipped',
     '缺少选项，已跳过': 'Missing options, skipped',
-    '不是有效的 xlsx 文件（应为 Office OpenXML 压缩包）':
-        'Not a valid xlsx file (expected an Office OpenXML archive)',
+    '不是有效的表格文件（仅支持 xls / xlsx / xlsm）':
+        'Not a valid spreadsheet (only xls / xlsx / xlsm are supported)',
     'Excel 中没有工作表': 'No worksheet in Excel file',
     'Excel 中没有数据': 'No data in Excel file',
     '转换失败：{e}': 'Conversion failed: {e}',
@@ -3531,8 +3542,7 @@ const Map<String, Map<String, String>> _table = <String, Map<String, String>>{
     '题库转换': 'Bank converter',
     '内置技能把 Word / Excel / 文本转成题库 JSON，步骤见「搜题 → 使用教程」。':
         'The built-in skill turns Word / Excel / text into a bank JSON; see Search → How to use.',
-    '折叠工具、清理空间、外观与刷题助手':
-        'Fold tools, free up space, appearance and quizzing',
+    '折叠工具、清理空间、外观与刷题助手': 'Fold tools, free up space, appearance and quizzing',
     '刷题与搜题、阅读器、证件照、AI 助手': 'Quiz & search, reader, ID photo, AI assistant',
     '整理工具': 'Organize tools',
     '右上角「调整顺序」里拖动排序，拖到底部即收进「折叠工具栏」；长按工具卡可看占用与属性。':
@@ -3992,8 +4002,7 @@ const Map<String, Map<String, String>> _credentialTexts =
     <String, Map<String, String>>{
   'zh_TW': <String, String>{
     '证件与资格': '證件與資格',
-    '集中管理荣誉、证书、资格与职称，追踪有效期':
-        '集中管理榮譽、證書、資格與職稱，追蹤有效期',
+    '集中管理荣誉、证书、资格与职称，追踪有效期': '集中管理榮譽、證書、資格與職稱，追蹤有效期',
     '荣誉': '榮譽',
     '证书': '證書',
     '资格': '資格',
@@ -4021,8 +4030,7 @@ const Map<String, Map<String, String>> _credentialTexts =
     '例 2.5': '例 2.5',
     '月': '月',
     '年': '年',
-    '留空表示长期有效；手填到期日会清除上面的期限':
-        '留空表示長期有效；手填到期日會清除上面的期限',
+    '留空表示长期有效；手填到期日会清除上面的期限': '留空表示長期有效；手填到期日會清除上面的期限',
     '可记录证书编号、颁发机构等': '可記錄證書編號、頒發機構等',
     '删除记录': '刪除記錄',
     '确定删除「{name}」？删除后无法恢复。': '確定刪除「{name}」？刪除後無法復原。',
@@ -4075,8 +4083,7 @@ const Map<String, Map<String, String>> _credentialTexts =
         'Leave empty for permanent validity; a manual expiry clears the term above',
     '可记录证书编号、颁发机构等': 'Certificate number, issuer, etc.',
     '删除记录': 'Delete record',
-    '确定删除「{name}」？删除后无法恢复。':
-        'Delete "{name}"? This cannot be undone.',
+    '确定删除「{name}」？删除后无法恢复。': 'Delete "{name}"? This cannot be undone.',
     '已删除': 'Deleted',
     '更换颜色': 'Change color',
     '加载失败': 'Load failed',
@@ -4088,8 +4095,7 @@ const Map<String, Map<String, String>> _credentialTexts =
     '备份为明文 JSON，包含证件与资格信息，请妥善保管；应用不会上传。':
         'Backups are plain JSON containing credential details. Keep them safe; the app never uploads them.',
     '已恢复 {n} 条记录': 'Restored {n} records',
-    '恢复将覆盖当前全部记录，是否继续？':
-        'Restoring replaces all current records. Continue?',
+    '恢复将覆盖当前全部记录，是否继续？': 'Restoring replaces all current records. Continue?',
     '覆盖恢复': 'Overwrite',
   },
 };

@@ -55,6 +55,10 @@
                 <data android:mimeType="text/x-markdown"/>
                 <data android:mimeType="application/json"/>
                 <data android:mimeType="application/octet-stream"/>
+                <!-- Excel 表格：xls / xlsx / xlsm，默认交给刷题助手导入。 -->
+                <data android:mimeType="application/vnd.ms-excel"/>
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"/>
+                <data android:mimeType="application/vnd.ms-excel.sheet.macroEnabled.12"/>
             </intent-filter>
             <!-- 部分 App 用 */* 派发文件，兜底保证 XMtools 出现在候选列表；
                  App 内按扩展名二次过滤，不支持的类型会给出提示。 -->

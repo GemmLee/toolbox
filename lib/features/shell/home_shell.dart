@@ -10,6 +10,7 @@ import '../../core/widgets/app_backdrop.dart';
 import '../../core/widgets/app_widgets.dart';
 import '../tools/quiz/logic/quiz_import.dart';
 import '../tools/quiz/ui/quiz_common.dart';
+import '../tools/quiz/ui/quiz_excel_import_page.dart';
 import '../tools/quiz/ui/quiz_import_page.dart';
 import '../tools/text_reader/reader_view_page.dart';
 import 'tab_registry.dart';
@@ -52,6 +53,8 @@ class _HomeShellState extends State<HomeShell> {
         _openReader(pending.file);
       case DefaultOpenAction.quizBank:
         await _openQuizImport(pending.file);
+      case DefaultOpenAction.excel:
+        await _openExcelImport(pending.file);
     }
   }
 
@@ -76,6 +79,25 @@ class _HomeShellState extends State<HomeShell> {
     } catch (e) {
       if (!mounted) return;
       showToast(context, trf('按题库导入失败：{e}，已打开文字阅读器', {'e': '$e'}));
+      _openReader(file);
+    }
+  }
+
+  /// 设成「刷题助手导入」的外部表格：本地转换成题库 → 预览 → 确认入库。
+  Future<void> _openExcelImport(StoredFile file) async {
+    try {
+      final bytes = await file.file.readAsBytes();
+      final repo = await QuizServices.repo();
+      if (!mounted) return;
+      await Navigator.of(context).push<bool>(MaterialPageRoute<bool>(
+        builder: (_) => QuizExcelImportPage(
+          repo: repo,
+          initialFile: (name: file.name, bytes: bytes),
+        ),
+      ));
+    } catch (e) {
+      if (!mounted) return;
+      showToast(context, trf('按表格导入失败：{e}，已打开文字阅读器', {'e': '$e'}));
       _openReader(file);
     }
   }

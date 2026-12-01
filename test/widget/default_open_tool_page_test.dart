@@ -10,15 +10,19 @@ import '../support/test_env.dart';
 void main() {
   installCleanEnv();
 
-  testWidgets('json 默认进刷题助手，可切回文字阅读器；md / txt 只读展示', (tester) async {
+  testWidgets('Excel 默认进刷题助手；json 可切回阅读器；md / txt 只读展示', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: DefaultOpenToolPage()));
     await tester.pumpAndSettle();
 
     expect(find.text('默认打开工具'), findsOneWidget);
+    expect(find.text('.xls / .xlsx / .xlsm'), findsOneWidget);
+    expect(find.text('刷题助手导入'), findsOneWidget);
     expect(find.text('.json'), findsOneWidget);
     expect(find.text('导入题库'), findsOneWidget);
     expect(find.byKey(const ValueKey('default-open-single-markdown')),
         findsOneWidget);
+    await tester.drag(find.byType(ListView), const Offset(0, -500));
+    await tester.pumpAndSettle();
     expect(
         find.byKey(const ValueKey('default-open-single-text')), findsOneWidget);
 

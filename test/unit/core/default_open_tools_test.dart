@@ -36,6 +36,9 @@ void main() {
       expect(ruleForFileName('a.json')!.id, 'json');
       expect(ruleForFileName('a.md')!.id, 'markdown');
       expect(ruleForFileName('a.csv')!.id, 'text');
+      expect(ruleForFileName('a.xls')!.id, 'excel');
+      expect(ruleForFileName('a.XLSX')!.id, 'excel');
+      expect(ruleForFileName('a.xlsm')!.id, 'excel');
       expect(ruleForFileName('a.pdf'), isNull);
       for (final ext in kSupportedImportExtensions) {
         expect(ruleForExtension(ext), isNotNull);
@@ -44,7 +47,9 @@ void main() {
       expect(FileImportBridge.isSupported('a.pdf'), isFalse);
     });
 
-    test('json 两个动作，md 与 txt 只有阅读器', () {
+    test('Excel 默认交给刷题助手，json 两个动作，md 与 txt 只有阅读器', () {
+      expect(ruleForFileName('a.xls')!.actions, hasLength(2));
+      expect(ruleForFileName('a.xls')!.defaultAction, DefaultOpenAction.excel);
       expect(ruleForFileName('a.json')!.actions, hasLength(2));
       expect(ruleForFileName('a.md')!.actions,
           <DefaultOpenAction>[DefaultOpenAction.reader]);
@@ -91,6 +96,15 @@ void main() {
       expect(pending.file.category, AppStoreCategory.quiz);
       expect(FileImportBridge.instance.takePending(), isNull);
       expect(FileImportBridge.instance.takePendingOpen(), isNull);
+    });
+
+    test('xlsx 默认进刷题助手：归档到 quiz 分类且动作是 excel', () async {
+      final f = await source('sheet.xlsx');
+      final stored = await FileImportBridge.instance.adoptPath(f.path);
+      expect(stored, isNotNull);
+      final pending = FileImportBridge.instance.takePending();
+      expect(pending!.action, DefaultOpenAction.excel);
+      expect(pending.file.category, AppStoreCategory.quiz);
     });
 
     test('改成阅读器：归档到 reader 分类且动作是 reader', () async {

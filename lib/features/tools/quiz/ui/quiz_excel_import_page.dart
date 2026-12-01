@@ -57,7 +57,7 @@ class _QuizExcelImportPageState extends State<QuizExcelImportPage> {
             ListTile(
               leading: const Icon(Icons.smartphone_outlined),
               title: Text(tr('从手机选择文件')),
-              subtitle: Text(tr('支持 .xlsx 表格文件')),
+              subtitle: Text(tr('支持 .xls / .xlsx / .xlsm 表格')),
               onTap: () => Navigator.of(context).pop('phone'),
             ),
             ListTile(
@@ -81,7 +81,7 @@ class _QuizExcelImportPageState extends State<QuizExcelImportPage> {
       final stored = await pickStoredFile(
         context,
         title: tr('选择 Excel 文件'),
-        extensions: const <String>['xlsx'],
+        extensions: kExcelImportExtensions,
       );
       if (stored == null || !mounted) return;
       try {
@@ -94,7 +94,7 @@ class _QuizExcelImportPageState extends State<QuizExcelImportPage> {
     } else {
       final result = await FilePicker.platform.pickFiles(
         type: FileType.custom,
-        allowedExtensions: const <String>['xlsx'],
+        allowedExtensions: kExcelImportExtensions,
         withData: true,
       );
       final picked = result?.files.single;

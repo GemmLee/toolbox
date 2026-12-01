@@ -4,6 +4,10 @@ import 'package:archive/archive.dart';
 
 import '../../../../core/settings/tool_texts.dart';
 import '../data/quiz_models.dart';
+import 'xls_reader.dart';
+
+/// 刷题助手支持导入的表格格式。
+const List<String> kExcelImportExtensions = <String>['xls', 'xlsx', 'xlsm'];
 
 /// Excel 导入结果：一段可直接交给 [QuizImporter.parse] 的题库 JSON，
 /// 加上展示给用户的结果摘要。
@@ -44,7 +48,7 @@ class ExcelImportException implements Exception {
   String toString() => message;
 }
 
-/// 把按「每行一题」排布的 xlsx 转成题库 JSON。
+/// 把按「每行一题」排布的 Excel 表格（xlsx / xlsm / xls）转成题库 JSON。
 ///
 /// 列布局（表头可选）：
 /// `题型(可选) | 题干 | 选项A | 选项B | … | 空列 | 答案 | 解析…`
@@ -53,7 +57,8 @@ class ExcelImportException implements Exception {
 ///   答案自动推断题型。
 /// - 有表头时自动跳过首行；只识别「题干 / 答案」等关键词。
 /// - 重复题（题干 + 答案相同）只保留第一道。
-/// - 零新增依赖：xlsx 由 [archive] 解 zip + 读 OpenXML，写出标准 JSON 文本。
+/// - 零新增依赖：xlsx/xlsm 由 [archive] 解 zip + 读 OpenXML，xls 由
+///   [XlsReader] 解 OLE2/BIFF8，统一写出标准 JSON 文本。
 class QuizExcelImporter {
   QuizExcelImporter._();
 
@@ -348,11 +353,22 @@ class QuizExcelImporter {
   // ---------- xlsx 读取 ----------
 
   static List<List<String>> _readRows(List<int> bytes) {
+    if (XlsReader.looksLikeXls(bytes)) {
+      try {
+        return XlsReader.readRows(bytes);
+      } on FormatException catch (e) {
+        throw ExcelImportException(trf('读取 xls 失败：{e}', {'e': e.message}));
+      }
+    }
+    return _readXlsxRows(bytes);
+  }
+
+  static List<List<String>> _readXlsxRows(List<int> bytes) {
     final Archive archive;
     try {
       archive = ZipDecoder().decodeBytes(bytes);
     } catch (_) {
-      throw ExcelImportException(tr('不是有效的 xlsx 文件（应为 Office OpenXML 压缩包）'));
+      throw ExcelImportException(tr('不是有效的表格文件（仅支持 xls / xlsx / xlsm）'));
     }
 
     final shared = <String>[];

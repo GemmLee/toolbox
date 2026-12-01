@@ -120,11 +120,12 @@ class FileImportBridge extends ChangeNotifier {
         notifyListeners();
         return null;
       }
-      // 按「用户 → 默认打开工具」的设置决定动作与归档目录：题库 JSON
-      // 走刷题助手目录，其余仍放文字阅读器目录。两者都能在阅读器列表里看到。
+      // 按「用户 → 默认打开工具」的设置决定动作与归档目录：题库 JSON 与
+      // Excel 表格都走刷题助手目录，其余仍放文字阅读器目录。
       final action =
           SettingsController.instance.defaultOpenActionFor(displayName);
-      final category = action == DefaultOpenAction.quizBank
+      final category = action == DefaultOpenAction.quizBank ||
+              action == DefaultOpenAction.excel
           ? AppStoreCategory.quiz
           : AppStoreCategory.reader;
       final stored = await AppStore.adopt(

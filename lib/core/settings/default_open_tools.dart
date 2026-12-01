@@ -10,6 +10,9 @@ enum DefaultOpenAction {
 
   /// 当作题库 JSON 校验并进入导入预览。
   quizBank,
+
+  /// 当作 Excel 表格转换成题库，再进入导入预览。
+  excel,
 }
 
 /// 一组共用同一套处理方式的扩展名。
@@ -37,6 +40,15 @@ class DefaultOpenRule {
 /// 新增处理方式时只要在这里给对应格式加一个 [DefaultOpenAction]，
 /// 设置页与外部导入链路会自动跟上，不需要再改 UI。
 const List<DefaultOpenRule> kDefaultOpenRules = <DefaultOpenRule>[
+  DefaultOpenRule(
+    id: 'excel',
+    extensions: <String>['xls', 'xlsx', 'xlsm'],
+    actions: <DefaultOpenAction>[
+      DefaultOpenAction.excel,
+      DefaultOpenAction.reader,
+    ],
+    defaultAction: DefaultOpenAction.excel,
+  ),
   DefaultOpenRule(
     id: 'json',
     extensions: <String>['json'],
@@ -103,11 +115,13 @@ Set<String> get kSupportedImportExtensions => <String>{
 String actionKey(DefaultOpenAction action) => switch (action) {
       DefaultOpenAction.reader => 'reader',
       DefaultOpenAction.quizBank => 'quizBank',
+      DefaultOpenAction.excel => 'excel',
     };
 
 DefaultOpenAction? actionFromKey(Object? key) => switch (key) {
       'reader' => DefaultOpenAction.reader,
       'quizBank' => DefaultOpenAction.quizBank,
+      'excel' => DefaultOpenAction.excel,
       _ => null,
     };
 
@@ -115,10 +129,12 @@ DefaultOpenAction? actionFromKey(Object? key) => switch (key) {
 String actionName(DefaultOpenAction action) => switch (action) {
       DefaultOpenAction.reader => '文字阅读器',
       DefaultOpenAction.quizBank => '导入题库',
+      DefaultOpenAction.excel => '刷题助手导入',
     };
 
 /// 动作说明（调用方用 tr() 翻译）。
 String actionDescription(DefaultOpenAction action) => switch (action) {
       DefaultOpenAction.reader => '按原文打开，md / html 渲染、json 高亮、txt 可编辑',
       DefaultOpenAction.quizBank => '校验后直接进导入预览，确认即写入题库',
+      DefaultOpenAction.excel => '把每行一题的表格转换成题库，确认后写入',
     };

@@ -12,6 +12,7 @@ import '../../../../core/widgets/app_widgets.dart';
 import '../data/quiz_models.dart';
 import '../data/quiz_repository.dart';
 import '../logic/quiz_excel_export.dart';
+import '../logic/quiz_excel_import.dart';
 import '../logic/quiz_export.dart';
 import '../logic/quiz_folders.dart';
 import '../logic/quiz_import.dart';
@@ -104,7 +105,7 @@ Future<bool> pickAndImportQuiz(
     return ok == true;
   }
 
-  const allowed = <String>['json', 'xlsx'];
+  final allowed = <String>['json', ...kExcelImportExtensions];
   String fileName;
   List<int> bytes;
   if (source == 'store') {
@@ -141,9 +142,10 @@ Future<bool> pickAndImportQuiz(
   }
   if (!context.mounted) return false;
 
-  // 按扩展名分流：xlsx 走本地转换 → 结果卡 → 预览入库；json 直接解析预览。
+  // 按扩展名分流：表格走本地转换 → 结果卡 → 预览入库；json 直接解析预览。
   final bool ok;
-  if (fileName.toLowerCase().endsWith('.xlsx')) {
+  final lowerName = fileName.toLowerCase();
+  if (kExcelImportExtensions.any((ext) => lowerName.endsWith('.$ext'))) {
     ok = await Navigator.of(context).push<bool>(
           quizRoute<bool>(
             builder: (_) => QuizExcelImportPage(
