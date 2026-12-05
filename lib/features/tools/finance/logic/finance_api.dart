@@ -33,6 +33,9 @@ class FinanceTradingClock {
         (minutes >= 12 * 60 + 55 && minutes <= 15 * 60 + 35);
   }
 
+  /// 是否是需要记录当日快照的 A 股交易日（含盘后，排除周末）。
+  static bool isTradingDay(DateTime now) => now.weekday <= 5 && now.hour >= 9;
+
   /// 一组标的里只要有一个处于更新窗口，就允许这批行情联网。
   static bool anyInWindow(
     Iterable<FinanceSession> sessions, [
@@ -380,24 +383,85 @@ class FinanceDataSource {
     return (preferred.isNotEmpty ? preferred : all).take(10).toList();
   }
 
-  /// 全市场涨跌家数：上证 + 深证 + 北证的 f104/f105/f106 直接相加，
-  /// 覆盖 5900 多只股票，比按行业板块汇总更接近全市场口径。
+  /// 全市场涨跌家数。
+  ///
+  /// 注意：指数快照的 f104/f105/f106 是「看涨/看跌/盘整」投票，
+  /// 实测长期返回 0/0/100，不能当涨跌家数；行业板块又有重叠，汇总会重复计算。
+  /// 这里改用公开涨跌分布接口，失败时回退东方财富全市场列表分页统计。
   Future<FinanceBreadth> marketBreadth() async {
-    final response = await _get(_quotePath, <String, String>{
-      'fltt': '2',
-      'secids': '1.000001,0.399001,0.899050',
-      'fields': 'f12,f14,f104,f105,f106',
-    });
+    try {
+      return await _changedistBreadth();
+    } catch (_) {
+      return _clistBreadth();
+    }
+  }
+
+  Future<FinanceBreadth> _changedistBreadth() async {
+    final response = await _getUrl('https://api.ashareapi.com/v1/changedist');
+    if (response.statusCode != 200) {
+      throw StateError('涨跌分布接口返回 ${response.statusCode}');
+    }
+    final json = jsonDecode(
+      utf8.decode(response.bodyBytes, allowMalformed: true),
+    );
+    if (json is! Map<String, dynamic> || json['ok'] != true) {
+      throw const FormatException('涨跌分布接口返回格式异常');
+    }
+    final structured = json['structured'];
+    if (structured is! List || structured.isEmpty) {
+      throw const FormatException('涨跌分布接口没有数据');
+    }
+    final row = structured.first;
+    if (row is! Map<String, dynamic>) {
+      throw const FormatException('涨跌分布接口数据结构异常');
+    }
+    final up = int.tryParse('${row['上涨'] ?? ''}') ?? 0;
+    final down = int.tryParse('${row['下跌'] ?? ''}') ?? 0;
+    final flat = int.tryParse('${row['平盘'] ?? ''}') ?? 0;
+    if (up + down + flat <= 0) throw StateError('涨跌分布接口未返回家数');
+    return FinanceBreadth(up: up, down: down, flat: flat);
+  }
+
+  Future<FinanceBreadth> _clistBreadth() async {
+    const fs = 'm:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23,m:0+t:81+s:2048';
+    var page = 1;
+    var total = 0;
     var up = 0;
     var down = 0;
     var flat = 0;
-    for (final row in _diff(_decode(response))) {
-      if (row is! Map<String, dynamic>) continue;
-      up += (row['f104'] as num?)?.toInt() ?? _number(row['f104']).toInt();
-      down += (row['f105'] as num?)?.toInt() ?? _number(row['f105']).toInt();
-      flat += (row['f106'] as num?)?.toInt() ?? _number(row['f106']).toInt();
+    // clist 单页最多 100 条；串行请求，避免触发上游限流。
+    while (true) {
+      final response = await _get(_listPath, <String, String>{
+        'pn': '$page',
+        'pz': '100',
+        'po': '1',
+        'np': '1',
+        'fltt': '2',
+        'invt': '2',
+        'fid': 'f3',
+        'fs': fs,
+        'fields': 'f3',
+      });
+      final data = _decode(response)['data'];
+      if (data is! Map<String, dynamic>) break;
+      total = (data['total'] as num?)?.toInt() ?? 0;
+      final rows = data['diff'];
+      if (rows is! List || rows.isEmpty) break;
+      for (final row in rows) {
+        final change = row is Map<String, dynamic> ? _number(row['f3']) : 0;
+        if (change > 0) {
+          up++;
+        } else if (change < 0) {
+          down++;
+        } else {
+          flat++;
+        }
+      }
+      if (page * 100 >= total || total <= 0 || page >= 80) break;
+      page++;
+      await Future<void>.delayed(const Duration(milliseconds: 80));
     }
-    if (up + down + flat == 0) throw StateError('涨跌家数接口未返回数据');
+    if (up + down + flat <= 0) throw StateError('涨跌家数接口未返回数据');
     return FinanceBreadth(up: up, down: down, flat: flat);
   }
 
@@ -692,7 +756,11 @@ class FinanceRepository {
       encode: (value) => value.toJson(),
       force: force,
     );
-    if (result.hasData && !result.stale) {
+    // 只在 A 股交易日写入本地快照。休息日强制刷新拿到的是上一交易日数据，
+    // 不能覆盖成「今天」的历史点。
+    if (result.hasData &&
+        !result.stale &&
+        FinanceTradingClock.isTradingDay(_now())) {
       await _recordBreadth(result.data.first);
     }
     return result;

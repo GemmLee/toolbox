@@ -323,13 +323,28 @@ void main() {
   });
 
   test('涨跌家数写入本地日快照并可查历史', () async {
-    final repo = FinanceRepository(source: _FakeSource());
+    final repo = FinanceRepository(
+      source: _FakeSource(),
+      now: () => DateTime(2026, 12, 4, 14, 30),
+    );
     final breadth = await repo.breadth();
     expect(breadth.data.single.total, 5920);
     final history = await repo.breadthHistory();
     expect(history.data, hasLength(1));
     expect(history.data.single.up, 3000);
     expect(history.data.single.date.length, 10);
+  });
+
+  test('休息日强制刷新不写入昨日涨跌家数快照', () async {
+    final repo = FinanceRepository(
+      source: _FakeSource(),
+      now: () => DateTime(2026, 12, 5, 10, 30), // 周六
+    );
+    final result = await repo.breadth(force: true);
+    expect(result.hasData, isTrue);
+    expect(result.stale, isFalse);
+    final history = await repo.breadthHistory();
+    expect(history.data, isEmpty);
   });
 
   test('ETF 资金流历史可单独读取', () async {

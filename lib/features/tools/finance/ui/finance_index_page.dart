@@ -51,9 +51,14 @@ class _FinanceIndexPageState extends State<FinanceIndexPage> {
           setState(() => _visible
             ..clear()
             ..addAll(
-              kFinanceInstruments
-                  .where((item) => selected.contains(item.id))
-                  .map((item) => item.id),
+              [
+                ...kFinanceInstruments
+                    .where((item) => selected.contains(item.id))
+                    .map((item) => item.id),
+                // 后加入的全球标的对老用户默认可见，不覆盖其他勾选。
+                'ndx',
+                'spx',
+              ],
             ));
         }
       }

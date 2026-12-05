@@ -67,8 +67,14 @@ class _FinanceMarketPageState extends State<FinanceMarketPage> {
           marketQuotes.stale ||
           turnover.stale ||
           breadth.stale;
-      _asOf = marketQuotes.asOf;
-      _error = marketQuotes.error ?? breadth.error;
+      final quoteAsOf = marketQuotes.asOf;
+      final turnoverAsOf = turnover.asOf;
+      _asOf = turnoverAsOf == null
+          ? quoteAsOf
+          : quoteAsOf == null || turnoverAsOf.isAfter(quoteAsOf)
+              ? turnoverAsOf
+              : quoteAsOf;
+      _error = marketQuotes.error ?? turnover.error ?? breadth.error;
       _loading = false;
     });
   }
@@ -82,10 +88,14 @@ class _FinanceMarketPageState extends State<FinanceMarketPage> {
   int get _totalFlat => _breadth?.flat ?? 0;
 
   /// 全市场成交额 = 沪市 + 深证综指 + 北交所，单位元。
-  double get _turnover => _marketQuotes.fold<double>(
-        0,
-        (sum, item) => sum + item.turnover,
-      );
+  /// 优先用历史 K 线同一口径的最近交易日数据，避免实时快照与历史柱子对不上。
+  double get _turnover {
+    if (_turnoverHistory.isNotEmpty) return _turnoverHistory.last.close;
+    return _marketQuotes.fold<double>(
+      0,
+      (sum, item) => sum + item.turnover,
+    );
+  }
 
   double get _avgChange => _industries.isEmpty
       ? 0
@@ -259,14 +269,6 @@ class _FinanceMarketPageState extends State<FinanceMarketPage> {
     final total = _totalUp + _totalDown + _totalFlat;
     final ratio = total == 0 ? 0.5 : _totalUp / total;
     final flatColor = Theme.of(context).colorScheme.outlineVariant;
-    final history = _breadthHistory
-        .map(
-          (point) => FinanceHistoryPoint(
-            date: point.date,
-            close: point.up.toDouble(),
-          ),
-        )
-        .toList(growable: false);
     // 三段flex与上方数字一一对应：上涨 / 平盘 / 下跌，颜色同样按 A 股红涨绿跌。
     final flex = <int>[
       _totalUp,
@@ -333,13 +335,10 @@ class _FinanceMarketPageState extends State<FinanceMarketPage> {
           ),
         ),
         const SizedBox(height: 8),
-        FinanceTurnoverChart(
+        FinanceBreadthLineChart(
           key: const ValueKey('finance-breadth-chart'),
-          points: history,
-          divisor: 1,
-          unit: tr('家'),
-          accentColor: _up,
-          height: 104,
+          points: _breadthHistory,
+          height: 118,
         ),
       ],
     );
@@ -384,7 +383,7 @@ class _FinanceMarketPageState extends State<FinanceMarketPage> {
                         alignment: Alignment.centerRight,
                         children: <Widget>[
                           Positioned(
-                            left: 0,
+                            right: 0,
                             child: Container(
                               width: (etf.mainNet.abs() / maxAbs * 70)
                                   .clamp(3.0, 70.0)

@@ -238,22 +238,23 @@ class _TurnoverPainter extends CustomPainter {
       final value = points[i].close;
       final h = ((value - base) / span).clamp(0.0, 1.0) * chartH;
       final x = left + i * slot + (slot - barWidth) / 2;
-      if (isSelected) {
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(
-            Rect.fromLTWH(x - 2, top - 2, barWidth + 4, chartH + 4),
-            const Radius.circular(3),
-          ),
-          Paint()..color = accentColor.withOpacity(0.16),
-        );
-      }
+      // 选中态只高亮柱子本身，不再铺一层底色。
+      final width = isSelected ? (barWidth + 2).clamp(3.0, 14.0) : barWidth;
+      final leftEdge = x - (width - barWidth) / 2;
       canvas.drawRRect(
         RRect.fromRectAndRadius(
-          Rect.fromLTWH(x, top + chartH - h, barWidth, h),
+          Rect.fromLTWH(leftEdge, top + chartH - h, width, h),
           const Radius.circular(1),
         ),
         Paint()..color = isSelected ? accentColor : barColor.withOpacity(0.62),
       );
+      if (isSelected) {
+        canvas.drawCircle(
+          Offset(leftEdge + width / 2, top + chartH - h - 3),
+          2.2,
+          Paint()..color = accentColor,
+        );
+      }
     }
     _text(canvas, Offset(left, size.height - 13), points.first.date, labelColor,
         9);
@@ -272,7 +273,206 @@ class _TurnoverPainter extends CustomPainter {
       oldDelegate.points != points || oldDelegate.selected != selected;
 }
 
-/// 指数图表弹层：分时 / 日K / 周K / 月K 四选一。
+/// 涨跌家数历史折线图：红涨 / 灰平 / 绿跌三条线，点按某日显示当天家数。
+class FinanceBreadthLineChart extends StatefulWidget {
+  const FinanceBreadthLineChart({
+    super.key,
+    required this.points,
+    this.height = 118,
+  });
+
+  final List<FinanceBreadthPoint> points;
+  final double height;
+
+  @override
+  State<FinanceBreadthLineChart> createState() =>
+      _FinanceBreadthLineChartState();
+}
+
+class _FinanceBreadthLineChartState extends State<FinanceBreadthLineChart> {
+  int? _selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final points = widget.points;
+    final selected = _selected != null && _selected! < points.length
+        ? _selected
+        : (points.isEmpty ? null : points.length - 1);
+    final point = selected == null ? null : points[selected];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (details) {
+            if (points.isEmpty) return;
+            const left = 8.0;
+            const right = 8.0;
+            final width = context.size?.width ?? 0;
+            final chartW = width - left - right;
+            if (chartW <= 0) return;
+            final slot = chartW / (points.length - 1).clamp(1, 1 << 30);
+            final index = ((details.localPosition.dx - left) / slot).round();
+            if (index < 0 || index >= points.length) return;
+            setState(() => _selected = index);
+          },
+          child: SizedBox(
+            height: widget.height,
+            child: CustomPaint(
+              size: Size.infinite,
+              painter: _BreadthLinePainter(
+                points: points,
+                selected: selected,
+                upColor: const Color(0xFFD93B48),
+                flatColor: theme.colorScheme.outlineVariant,
+                downColor: const Color(0xFF2E9E5B),
+                gridColor: theme.colorScheme.outlineVariant.withOpacity(0.45),
+                labelColor: theme.colorScheme.onSurfaceVariant,
+                crossColor: theme.colorScheme.onSurface.withOpacity(0.55),
+              ),
+            ),
+          ),
+        ),
+        if (point != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 2, left: 8),
+            child: Text(
+              '${point.date}  '
+              '${trf('涨 {n}', {'n': point.up})}  '
+              '${trf('平 {n}', {'n': point.flat})}  '
+              '${trf('跌 {n}', {'n': point.down})}',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: theme.colorScheme.onSurface,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _BreadthLinePainter extends CustomPainter {
+  _BreadthLinePainter({
+    required this.points,
+    required this.selected,
+    required this.upColor,
+    required this.flatColor,
+    required this.downColor,
+    required this.gridColor,
+    required this.labelColor,
+    required this.crossColor,
+  });
+
+  final List<FinanceBreadthPoint> points;
+  final int? selected;
+  final Color upColor;
+  final Color flatColor;
+  final Color downColor;
+  final Color gridColor;
+  final Color labelColor;
+  final Color crossColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (points.isEmpty || size.width < 40 || size.height < 30) {
+      _text(canvas, const Offset(8, 40), tr('暂无历史数据'), labelColor, 11);
+      return;
+    }
+    const left = 8.0;
+    const right = 8.0;
+    const top = 8.0;
+    const bottom = 16.0;
+    final w = size.width - left - right;
+    final h = size.height - top - bottom;
+    if (w <= 0 || h <= 0) return;
+    final max = points
+        .map((p) => p.up > p.down
+            ? p.up
+            : p.down > p.flat
+                ? p.down
+                : p.flat)
+        .reduce((a, b) => a > b ? a : b);
+    final topValue = max <= 0 ? 1 : max * 1.05;
+    double x(int i) =>
+        left + (points.length == 1 ? w / 2 : i / (points.length - 1) * w);
+    double y(int value) => top + h - (value / topValue).clamp(0.0, 1.0) * h;
+
+    for (var i = 0; i <= 2; i++) {
+      final value = topValue * i / 2;
+      canvas.drawLine(
+        Offset(left, y(value.round())),
+        Offset(left + w, y(value.round())),
+        Paint()..color = gridColor,
+      );
+      _text(canvas, Offset(left + w - 34, y(value.round()) - 11),
+          value.round().toString(), labelColor, 9);
+    }
+    void line(List<int> values, Color color) {
+      final path = Path();
+      for (var i = 0; i < points.length; i++) {
+        final offset = Offset(x(i), y(values[i]));
+        if (i == 0) {
+          path.moveTo(offset.dx, offset.dy);
+        } else {
+          path.lineTo(offset.dx, offset.dy);
+        }
+      }
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = color
+          ..strokeWidth = 1.6
+          ..style = PaintingStyle.stroke
+          ..strokeJoin = StrokeJoin.round,
+      );
+    }
+
+    line(points.map((p) => p.up).toList(), upColor);
+    line(points.map((p) => p.flat).toList(), flatColor);
+    line(points.map((p) => p.down).toList(), downColor);
+    if (selected != null && selected! < points.length) {
+      final point = points[selected!];
+      final cx = x(selected!);
+      canvas.drawLine(
+        Offset(cx, top),
+        Offset(cx, top + h),
+        Paint()
+          ..color = crossColor
+          ..strokeWidth = 0.8,
+      );
+      for (final pair in <List<dynamic>>[
+        <dynamic>[point.up, upColor],
+        <dynamic>[point.flat, flatColor],
+        <dynamic>[point.down, downColor],
+      ]) {
+        canvas.drawCircle(
+          Offset(cx, y(pair[0] as int)),
+          3.0,
+          Paint()..color = pair[1] as Color,
+        );
+      }
+    }
+    _text(canvas, Offset(left, size.height - 13), points.first.date, labelColor,
+        9);
+    final last = points.last.date;
+    _text(
+      canvas,
+      Offset(left + w - last.length * 5.2, size.height - 13),
+      last,
+      labelColor,
+      9,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_BreadthLinePainter old) =>
+      old.points != points || old.selected != selected;
+}
+
+/// 指数图表页面：分时 / 日K / 周K / 月K 四选一。
 class FinanceChartSheet extends StatefulWidget {
   const FinanceChartSheet({
     super.key,
@@ -294,15 +494,14 @@ class FinanceChartSheet extends StatefulWidget {
     required FinanceQuote? quote,
     String initialMode = 'trends',
   }) =>
-      showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        showDragHandle: true,
-        builder: (_) => FinanceChartSheet(
-          instrument: instrument,
-          repository: repository,
-          quote: quote,
-          initialMode: initialMode,
+      Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => FinanceChartSheet(
+            instrument: instrument,
+            repository: repository,
+            quote: quote,
+            initialMode: initialMode,
+          ),
         ),
       );
 
@@ -326,13 +525,12 @@ class FinanceEtfHistorySheet extends StatefulWidget {
     required FinanceEtfFlow etf,
     required FinanceRepository repository,
   }) =>
-      showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        showDragHandle: true,
-        builder: (_) => FinanceEtfHistorySheet(
-          etf: etf,
-          repository: repository,
+      Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => FinanceEtfHistorySheet(
+            etf: etf,
+            repository: repository,
+          ),
         ),
       );
 
@@ -370,42 +568,33 @@ class _FinanceEtfHistorySheetState extends State<FinanceEtfHistorySheet> {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
-        child: SizedBox(
-          height: MediaQuery.of(context).size.height * 0.58,
+    return Scaffold(
+      appBar: AppBar(
+        leading: IconButton(
+          key: const ValueKey('finance-etf-history-close'),
+          tooltip: tr('返回'),
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        title: Text(widget.etf.name),
+        actions: <Widget>[
+          IconButton(
+            key: const ValueKey('finance-etf-history-refresh'),
+            tooltip: tr('刷新'),
+            icon: const Icon(Icons.refresh, size: 19),
+            visualDensity: VisualDensity.compact,
+            constraints: compactIconConstraints,
+            padding: EdgeInsets.zero,
+            onPressed: () => _load(force: true),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: Text(
-                      widget.etf.name,
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                  ),
-                  IconButton(
-                    key: const ValueKey('finance-etf-history-refresh'),
-                    tooltip: tr('刷新'),
-                    icon: const Icon(Icons.refresh, size: 19),
-                    visualDensity: VisualDensity.compact,
-                    constraints: compactIconConstraints,
-                    padding: EdgeInsets.zero,
-                    onPressed: () => _load(force: true),
-                  ),
-                  IconButton(
-                    key: const ValueKey('finance-etf-history-close'),
-                    tooltip: tr('关闭'),
-                    icon: const Icon(Icons.close, size: 19),
-                    visualDensity: VisualDensity.compact,
-                    constraints: compactIconConstraints,
-                    padding: EdgeInsets.zero,
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
-              ),
               FinanceDataStamp(asOf: _asOf, stale: _stale, error: _error),
               if (_loading)
                 const Expanded(
@@ -491,60 +680,50 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
       'week': tr('周K'),
       'month': tr('月K'),
     };
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
-        child: SizedBox(
-          height: MediaQuery.of(context).size.height * 0.68,
+    return Scaffold(
+      appBar: AppBar(
+        leading: IconButton(
+          key: const ValueKey('finance-chart-close'),
+          tooltip: tr('返回'),
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(tr(widget.instrument.name)),
+            if (widget.quote != null)
+              Text(
+                '${widget.quote!.price.toStringAsFixed(2)}  '
+                '${widget.quote!.changePercent >= 0 ? '+' : ''}'
+                '${widget.quote!.changePercent.toStringAsFixed(2)}%',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: widget.quote!.up
+                      ? const Color(0xFFD93B48)
+                      : const Color(0xFF2E9E5B),
+                ),
+              ),
+          ],
+        ),
+        actions: <Widget>[
+          IconButton(
+            key: const ValueKey('finance-chart-refresh'),
+            tooltip: tr('刷新'),
+            icon: const Icon(Icons.refresh, size: 19),
+            visualDensity: VisualDensity.compact,
+            constraints: compactIconConstraints,
+            padding: EdgeInsets.zero,
+            onPressed: () => _load(force: true),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(
-                          tr(widget.instrument.name),
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        if (widget.quote != null)
-                          Text(
-                            '${widget.quote!.price.toStringAsFixed(2)}  '
-                            '${widget.quote!.changePercent >= 0 ? '+' : ''}'
-                            '${widget.quote!.changePercent.toStringAsFixed(2)}%',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: widget.quote!.up
-                                  ? const Color(0xFFD93B48)
-                                  : const Color(0xFF2E9E5B),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    key: const ValueKey('finance-chart-refresh'),
-                    tooltip: tr('刷新'),
-                    icon: const Icon(Icons.refresh, size: 19),
-                    visualDensity: VisualDensity.compact,
-                    constraints: compactIconConstraints,
-                    padding: EdgeInsets.zero,
-                    onPressed: () => _load(force: true),
-                  ),
-                  IconButton(
-                    key: const ValueKey('finance-chart-close'),
-                    tooltip: tr('关闭'),
-                    icon: const Icon(Icons.close, size: 19),
-                    visualDensity: VisualDensity.compact,
-                    constraints: compactIconConstraints,
-                    padding: EdgeInsets.zero,
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
               Align(
                 alignment: Alignment.centerLeft,
                 child: MiniSegmented<String>(
@@ -671,6 +850,8 @@ class _FinanceCandleChartState extends State<FinanceCandleChart> {
   int? _selected;
   int _visible = 60;
   int _end = 0; // 可见窗口右端（不含）；0 表示最新一根
+  bool _scaling = false; // 双指缩放中，冻结单指平移
+  int _scaleStartVisible = 60;
 
   int get _length => widget.points.length;
   int get _effectiveEnd => _end <= 0 ? _length : _end.clamp(1, _length);
@@ -694,17 +875,40 @@ class _FinanceCandleChartState extends State<FinanceCandleChart> {
     setState(() => _selected = _start + index);
   }
 
+  int _clampVisible(int value) => value.clamp(
+        _minVisible < _length ? _minVisible : 1,
+        _maxVisible < _length ? _maxVisible : _length,
+      );
+
+  void _zoom(double factor) {
+    if (_length == 0 || factor <= 0) return;
+    setState(() {
+      _visible = _clampVisible((_visible * factor).round());
+      if (_end > 0 && _end < _visible) _end = _visible;
+    });
+  }
+
+  void _onScaleStart(ScaleStartDetails _) {
+    _scaling = true;
+    _scaleStartVisible = _visible;
+  }
+
   void _onScale(ScaleUpdateDetails details) {
     if (_length == 0) return;
-    final next = (_visible / details.scale).round().clamp(
-          _minVisible < _length ? _minVisible : 1,
-          _maxVisible < _length ? _maxVisible : _length,
-        );
+    // 双指手势用来水平缩放；水平比例缺失时退回统一比例。
+    final ratio =
+        details.horizontalScale > 0 ? details.horizontalScale : details.scale;
+    if (ratio <= 0) return;
+    final next = _clampVisible((_scaleStartVisible / ratio).round());
     if (next != _visible) setState(() => _visible = next);
   }
 
+  void _onScaleEnd(ScaleEndDetails _) {
+    _scaling = false;
+  }
+
   void _pan(double dx, double width) {
-    if (_length == 0) return;
+    if (_length == 0 || _scaling) return;
     const left = 8.0;
     const right = 52.0;
     final chartW = width - left - right;
@@ -740,14 +944,41 @@ class _FinanceCandleChartState extends State<FinanceCandleChart> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
+        Align(
+          alignment: Alignment.centerRight,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              IconButton(
+                key: const ValueKey('finance-kline-zoom-out'),
+                tooltip: tr('缩小'),
+                icon: const Icon(Icons.zoom_out, size: 17),
+                visualDensity: VisualDensity.compact,
+                constraints: compactIconConstraints,
+                padding: EdgeInsets.zero,
+                onPressed: () => _zoom(1.3),
+              ),
+              IconButton(
+                key: const ValueKey('finance-kline-zoom-in'),
+                tooltip: tr('放大'),
+                icon: const Icon(Icons.zoom_in, size: 17),
+                visualDensity: VisualDensity.compact,
+                constraints: compactIconConstraints,
+                padding: EdgeInsets.zero,
+                onPressed: () => _zoom(0.75),
+              ),
+            ],
+          ),
+        ),
         Expanded(
           child: LayoutBuilder(
             builder: (context, constraints) {
               final width = constraints.maxWidth;
               return GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onScaleStart: (_) {},
+                onScaleStart: _onScaleStart,
                 onScaleUpdate: _onScale,
+                onScaleEnd: _onScaleEnd,
                 onHorizontalDragUpdate: (details) =>
                     _pan(details.delta.dx, width),
                 onTapDown: (details) =>
@@ -793,7 +1024,7 @@ class _FinanceCandleChartState extends State<FinanceCandleChart> {
         Padding(
           padding: const EdgeInsets.only(top: 2, left: 8),
           child: SmallHint(
-            text: tr('双指缩放 · 左右拖动平移 · 点按看 OHLC'),
+            text: tr('双指水平缩放 · 单指左右拖动平移 · 点按看 OHLC'),
           ),
         ),
       ],

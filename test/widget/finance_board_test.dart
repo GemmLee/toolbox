@@ -118,7 +118,7 @@ void main() {
     expect(find.textContaining('东方财富公开行情接口'), findsWidgets);
     expect(find.textContaining('数据日期'), findsOneWidget);
 
-    // 点击指数卡片打开分时 / K 线弹层。
+    // 点击指数卡片进入独立的分时 / K 线页面。
     await tester.tap(find.byKey(const ValueKey('finance-quote-sh')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('finance-chart-trends')), findsOneWidget);
@@ -130,7 +130,8 @@ void main() {
     expect(find.text('MA5'), findsOneWidget);
     expect(find.text('MA10'), findsOneWidget);
     expect(find.text('MA20'), findsOneWidget);
-    expect(find.textContaining('双指缩放'), findsOneWidget);
+    expect(find.textContaining('双指水平缩放'), findsOneWidget);
+    expect(find.byKey(const ValueKey('finance-kline-zoom-in')), findsOneWidget);
     await tester.tap(find.text('月K'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('finance-chart-close')));
@@ -185,18 +186,21 @@ void main() {
     // 切到策略回测：内置策略、资产权重与净值曲线。
     await tester.tap(find.byKey(const ValueKey('finance-tab-backtest')));
     await tester.pumpAndSettle();
-    expect(find.text('内置策略'), findsOneWidget);
+    expect(find.text('策略'), findsOneWidget);
     expect(find.text('永久投资组合'), findsOneWidget);
     expect(find.text('资产权重'), findsOneWidget);
-    expect(find.byKey(const ValueKey('finance-backtest-permanent')),
+    expect(find.byKey(const ValueKey('finance-backtest-strategy')),
         findsOneWidget);
     expect(find.byKey(const ValueKey('finance-backtest-run')), findsOneWidget);
+    expect(find.byKey(const ValueKey('finance-backtest-asset-cash')),
+        findsOneWidget);
     expect(
         find.byKey(const ValueKey('finance-backtest-chart')), findsOneWidget);
 
-    // 切换到股债六四策略后曲线仍在。
-    await tester
-        .tap(find.byKey(const ValueKey('finance-backtest-sixty_forty')));
+    // 下拉切换到股债六四策略后曲线仍在。
+    await tester.tap(find.byKey(const ValueKey('finance-backtest-strategy')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('股债六四').last);
     await tester.pumpAndSettle();
     expect(
         find.byKey(const ValueKey('finance-backtest-chart')), findsOneWidget);
