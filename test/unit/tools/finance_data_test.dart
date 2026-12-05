@@ -124,6 +124,24 @@ List<FinanceHistoryPoint> _series(double start, double step) =>
       ),
     );
 
+/// 返回 5000 条连续日线，验证长序列缓存按 limit 裁尾。
+class _LongHistorySource extends _FakeSource {
+  @override
+  Future<List<FinanceHistoryPoint>> history(String secid,
+          {int limit = 250, int klt = 101}) async =>
+      List<FinanceHistoryPoint>.generate(
+        limit,
+        (i) {
+          final date = DateTime(2020, 1, 1).add(Duration(days: i));
+          final stamp = '${date.year}-'
+              '${date.month.toString().padLeft(2, '0')}-'
+              '${date.day.toString().padLeft(2, '0')}';
+          return FinanceHistoryPoint(date: stamp, close: 100 + i.toDouble());
+        },
+        growable: false,
+      );
+}
+
 void main() {
   installCleanEnv();
 
@@ -173,6 +191,20 @@ void main() {
     expect(percentile, closeTo(1, 0.001));
     expect(result.asOf, isNotNull);
     expect(result.data.last.amount, 1e11);
+  });
+
+  test('历史缓存存完整序列，切换区间按 limit 裁尾生效', () async {
+    // 模拟接口返回 5000 条完整日线；仓库缓存一份，各 limit 从尾部截取。
+    final repo = FinanceRepository(
+      source: _LongHistorySource(),
+    );
+    final short = await repo.history('1.000300', limit: 250);
+    final long = await repo.history('1.000300', limit: 1250);
+    expect(short.data, hasLength(250));
+    expect(long.data, hasLength(1250));
+    // 长区间的起点更早、终点一致，说明切换区间确实改变数据窗口。
+    expect(long.data.first.date.compareTo(short.data.first.date), lessThan(0));
+    expect(long.data.last.date, short.data.last.date);
   });
 
   test('双指数比值按日期对齐并可算分位', () {

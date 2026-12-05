@@ -23,7 +23,7 @@ class DefaultOpenToolPage extends StatelessWidget {
           body: ListView(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
             children: <Widget>[
-              SmallHint(text: tr('从其他应用打开或分享文件时，按这里的设置处理。')),
+              SmallHint(text: tr('从其他应用打开或分享文件时，按此设置处理。')),
               const SizedBox(height: 12),
               for (final rule in kDefaultOpenRules) ...<Widget>[
                 _ruleCard(context, theme, settings, rule),

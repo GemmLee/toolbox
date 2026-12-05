@@ -63,12 +63,6 @@ const List<FinanceInstrument> kFinanceInstruments = <FinanceInstrument>[
       group: '风格指数'),
   FinanceInstrument(id: 'bond', name: '上证国债', secid: '1.000012', group: '风格指数'),
   FinanceInstrument(
-      id: 'hsi',
-      name: '恒生指数',
-      secid: '100.HSI',
-      group: '全球与商品',
-      session: FinanceSession.hk),
-  FinanceInstrument(
       id: 'ndx',
       name: '纳斯达克100',
       secid: '100.NDX',
@@ -80,6 +74,24 @@ const List<FinanceInstrument> kFinanceInstruments = <FinanceInstrument>[
       secid: '100.SPX',
       group: '全球与商品',
       session: FinanceSession.us),
+  FinanceInstrument(
+      id: 'ks11',
+      name: '韩国综指',
+      secid: '100.KS11',
+      group: '全球与商品',
+      session: FinanceSession.hk),
+  FinanceInstrument(
+      id: 'n225',
+      name: '日经225',
+      secid: '100.N225',
+      group: '全球与商品',
+      session: FinanceSession.hk),
+  FinanceInstrument(
+      id: 'hsi',
+      name: '恒生指数',
+      secid: '100.HSI',
+      group: '全球与商品',
+      session: FinanceSession.hk),
   FinanceInstrument(
       id: 'gold',
       name: '伦敦金',

@@ -128,13 +128,13 @@ DefaultOpenAction? actionFromKey(Object? key) => switch (key) {
 /// 动作中文名（调用方用 tr() 翻译）。
 String actionName(DefaultOpenAction action) => switch (action) {
       DefaultOpenAction.reader => '文字阅读器',
-      DefaultOpenAction.quizBank => '导入题库',
-      DefaultOpenAction.excel => '刷题助手导入',
+      DefaultOpenAction.quizBank => '刷题助手',
+      DefaultOpenAction.excel => '刷题助手',
     };
 
 /// 动作说明（调用方用 tr() 翻译）。
 String actionDescription(DefaultOpenAction action) => switch (action) {
-      DefaultOpenAction.reader => '按原文打开，md / html 渲染、json 高亮、txt 可编辑',
-      DefaultOpenAction.quizBank => '校验题库文件，确认后写入题库',
-      DefaultOpenAction.excel => '把每行一题的表格转成题库，确认后写入题库',
+      DefaultOpenAction.reader => '按原文打开并可编辑',
+      DefaultOpenAction.quizBank => '校验题库后导入',
+      DefaultOpenAction.excel => '表格转成题库后导入',
     };

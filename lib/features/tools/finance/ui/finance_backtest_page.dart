@@ -438,23 +438,19 @@ class _FinanceBacktestPageState extends State<FinanceBacktestPage> {
       for (final asset in activeAssets) asset.secid,
       _benchmark,
     };
-    // 始终取完整日线存一份缓存，再按所选区间在客户端裁窗。
-    // 若把 limit 绑进缓存 key，切换区间会命中不到缓存而反复联网；
-    // 若只按 limit 取数又不裁剪，缓存里是长序列时切换区间结果不变。
-    const fetchDays = 5000;
+    // 历史缓存统一存完整长序列，这里直接按所选区间取数：
+    // 切换区间从同一份缓存裁尾，即时生效，也不会被短缓存覆盖。
     final window = _kRanges[_range] ?? 1250;
     final results = await Future.wait(
-      secids.map((secid) => widget.repository.history(secid, limit: fetchDays)),
+      secids.map((secid) => widget.repository.history(secid, limit: window)),
     );
     if (!mounted) return;
 
-    List<FinanceHistoryPoint> trim(List<FinanceHistoryPoint> data) =>
-        data.length > window ? data.sublist(data.length - window) : data;
     final series = <String, List<FinanceHistoryPoint>>{};
     final benchmarkSeries = <FinanceHistoryPoint>[];
     var i = 0;
     for (final secid in secids) {
-      final points = trim(results[i].data);
+      final points = results[i].data;
       series[secid] = points;
       if (secid == _benchmark) benchmarkSeries.addAll(points);
       i++;
@@ -498,24 +494,9 @@ class _FinanceBacktestPageState extends State<FinanceBacktestPage> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
         children: <Widget>[
-          Row(
-            children: <Widget>[
-              Expanded(
-                child: Text(
-                  tr('策略回测'),
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ),
-              IconButton(
-                key: const ValueKey('finance-backtest-run'),
-                tooltip: tr('刷新'),
-                icon: const Icon(Icons.refresh, size: 19),
-                visualDensity: VisualDensity.compact,
-                constraints: compactIconConstraints,
-                padding: EdgeInsets.zero,
-                onPressed: () => _run(),
-              ),
-            ],
+          Text(
+            tr('策略回测'),
+            style: Theme.of(context).textTheme.titleMedium,
           ),
           SmallHint(
             text: tr('按日线固定权重逐日再平衡，现金按年化 2% 累计；历史回测不代表未来收益'),

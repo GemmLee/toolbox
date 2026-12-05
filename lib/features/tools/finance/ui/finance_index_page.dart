@@ -58,6 +58,8 @@ class _FinanceIndexPageState extends State<FinanceIndexPage> {
                 // 后加入的标的对老用户默认可见，不覆盖其他勾选。
                 'ndx',
                 'spx',
+                'ks11',
+                'n225',
                 'dividend_low_vol',
               ],
             ));
@@ -71,7 +73,9 @@ class _FinanceIndexPageState extends State<FinanceIndexPage> {
 
   Future<void> _load({bool force = false}) async {
     if (!mounted) return;
-    setState(() => _loading = true);
+    // 已有缓存时静默取数，不进入 loading 态，避免进入页面闪一下刷新动画。
+    final silent = !force && _quotes.isNotEmpty;
+    if (!silent) setState(() => _loading = true);
     final result =
         await widget.repository.quotes(kFinanceInstruments, force: force);
     if (!mounted) return;

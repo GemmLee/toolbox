@@ -276,7 +276,8 @@ class FinanceDataSource {
     final response = await _get(_quotePath, <String, String>{
       'fltt': '2',
       'secids': instruments.map((i) => i.secid).join(','),
-      'fields': 'f2,f3,f4,f6,f12,f13,f14,f17,f18,f60,f86',
+      // f124 是行情时间戳（秒）；f86 在此接口不是时间，别用它当数据日期。
+      'fields': 'f2,f3,f4,f6,f12,f13,f14,f17,f18,f60,f124',
     });
     final rows = _diff(_decode(response));
     final byKey = <String, FinanceInstrument>{
@@ -299,7 +300,7 @@ class FinanceDataSource {
           change: _number(row['f4']),
           changePercent: _number(row['f3']),
           turnover: _number(row['f6']),
-          updatedMs: _epochMs(row['f86']),
+          updatedMs: _epochMs(row['f124']),
           // f60 / f18 昨收，f17 今开；分时零轴优先昨收。
           prevClose: _number(row['f60']) > 0
               ? _number(row['f60'])
@@ -704,7 +705,9 @@ class FinanceRepository {
   static const String _marketQuoteKey = 'finance_cache_market_quotes_v1';
   static const String _industryKey = 'finance_cache_industries_v1';
   static const String _etfKey = 'finance_cache_etfs_v1';
-  static const String _historyPrefix = 'finance_cache_history_v2_';
+  // v3：缓存统一存一份足够长的日线，调用方按 limit 裁尾。
+  // v2 的短缓存（图表页 limit:120）会让回测切换区间时始终只有 120 条。
+  static const String _historyPrefix = 'finance_cache_history_v3_';
   static const String _trendPrefix = 'finance_cache_trends_v1_';
   static const String _turnoverKey = 'finance_cache_turnover_v1';
   static const String _breadthKey = 'finance_cache_breadth_v1';
@@ -824,21 +827,37 @@ class FinanceRepository {
     }
   }
 
+  /// 历史日线。缓存统一存一份足够长的序列（[kCacheHistoryDays]），
+  /// 各页面按自己的 [limit] 裁尾返回，避免不同 limit 共用缓存 key 时
+  /// 短序列覆盖长序列，导致回测切换区间不生效。
+  static const int kCacheHistoryDays = 5000;
+
   Future<FinanceResult<FinanceHistoryPoint>> history(
     String secid, {
     int limit = 250,
     int klt = 101,
     bool force = false,
-  }) =>
-      _load(
-        key: '$_historyPrefix${klt}_$secid',
-        fetch: () => _source.history(secid, limit: limit, klt: klt),
-        parse: (json) => FinanceHistoryPoint.fromJson(json),
-        encode: (value) => value.toJson(),
-        asOfOf: (list) => dateOfPoint(list.last.date),
-        force: force,
-        sessions: <FinanceSession>{sessionOfSecid(secid)},
-      );
+  }) async {
+    // 周K/月K 用不到 5000 条，按 limit 取即可，缓存 key 仍按 klt 区分。
+    final fetchLimit = klt == 101 ? kCacheHistoryDays : limit;
+    final result = await _load(
+      key: '$_historyPrefix${klt}_$secid',
+      fetch: () => _source.history(secid, limit: fetchLimit, klt: klt),
+      parse: (json) => FinanceHistoryPoint.fromJson(json),
+      encode: (value) => value.toJson(),
+      asOfOf: (list) => dateOfPoint(list.last.date),
+      force: force,
+      sessions: <FinanceSession>{sessionOfSecid(secid)},
+    );
+    if (result.data.length <= limit) return result;
+    return FinanceResult<FinanceHistoryPoint>(
+      data: result.data.sublist(result.data.length - limit),
+      stale: result.stale,
+      updatedAt: result.updatedAt,
+      asOf: result.asOf,
+      error: result.error,
+    );
+  }
 
   Future<FinanceResult<FinanceTrendPoint>> trends(
     String secid, {
@@ -908,12 +927,14 @@ class FinanceRepository {
         final fresh = cached.updatedAt != null &&
             now.difference(cached.updatedAt!).compareTo(maxCacheAge) < 0 &&
             _sameDay(now, cached.updatedAt!);
+        // 缓存没带数据时点时用写入时间兜底，避免数据日期一直是 "--"。
+        final stamp = cached.asOf ?? cached.updatedAt;
         if (!inWindow || fresh) {
           return FinanceResult<T>(
             data: cached.data,
             stale: !inWindow,
             updatedAt: cached.updatedAt,
-            asOf: cached.asOf,
+            asOf: stamp,
             error: inWindow ? null : '非交易时段展示缓存 · 点刷新可强制更新',
           );
         }
@@ -922,16 +943,18 @@ class FinanceRepository {
     try {
       final data = await fetch();
       if (data.isEmpty) throw StateError('行情接口未返回数据');
-      final asOf = asOfOf?.call(data);
+      final fetchedAt = _now();
+      // 接口没给数据时点时也用取数时间兜底，并写入缓存供下次读取。
+      final asOf = asOfOf?.call(data) ?? fetchedAt;
       await _save(key, data.map(encode).toList(growable: false), asOf);
-      return FinanceResult<T>(data: data, updatedAt: _now(), asOf: asOf);
+      return FinanceResult<T>(data: data, updatedAt: fetchedAt, asOf: asOf);
     } catch (e) {
       final cached = await _read(key, parse);
       return FinanceResult<T>(
         data: cached?.data ?? <T>[],
         stale: true,
         updatedAt: cached?.updatedAt,
-        asOf: cached?.asOf,
+        asOf: cached?.asOf ?? cached?.updatedAt,
         error: '$e',
       );
     }

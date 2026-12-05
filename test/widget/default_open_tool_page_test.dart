@@ -16,9 +16,9 @@ void main() {
 
     expect(find.text('默认打开工具'), findsOneWidget);
     expect(find.text('.xls / .xlsx / .xlsm'), findsOneWidget);
-    expect(find.text('刷题助手导入'), findsOneWidget);
+    // Excel 与 json 两种题库动作文案统一为「刷题助手」。
+    expect(find.text('刷题助手'), findsNWidgets(2));
     expect(find.text('.json'), findsOneWidget);
-    expect(find.text('导入题库'), findsOneWidget);
     expect(find.byKey(const ValueKey('default-open-single-markdown')),
         findsOneWidget);
     await tester.drag(find.byType(ListView), const Offset(0, -500));

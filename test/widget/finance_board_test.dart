@@ -191,7 +191,8 @@ void main() {
     expect(find.text('资产权重'), findsOneWidget);
     expect(find.byKey(const ValueKey('finance-backtest-strategy')),
         findsOneWidget);
-    expect(find.byKey(const ValueKey('finance-backtest-run')), findsOneWidget);
+    // 历史数据由大盘指数统一驱动，回测页不再单独放刷新按钮。
+    expect(find.byKey(const ValueKey('finance-backtest-run')), findsNothing);
     expect(find.text('另存为'), findsOneWidget);
     expect(find.byKey(const ValueKey('finance-backtest-asset-stock')),
         findsOneWidget);
