@@ -366,6 +366,7 @@ class FinanceDataSource {
         ),
       );
     }
+    // 宽基 + 科创 / 创业 / 红利主题，按主力净额排序展示。
     const broad = <String>{
       '510300',
       '510050',
@@ -374,13 +375,19 @@ class FinanceDataSource {
       '159915',
       '159338',
       '588000',
-      '515080',
-      '518880',
+      '588220',
+      '588200',
       '159949',
+      '515080',
+      '510880',
+      '512890',
+      '515450',
+      '563020',
+      '518880',
       '512880',
     };
     final preferred = all.where((e) => broad.contains(e.code)).toList();
-    return (preferred.isNotEmpty ? preferred : all).take(10).toList();
+    return (preferred.isNotEmpty ? preferred : all).take(14).toList();
   }
 
   /// 全市场涨跌家数。

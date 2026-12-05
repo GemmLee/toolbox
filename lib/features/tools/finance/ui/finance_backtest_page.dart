@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../../core/settings/tool_texts.dart';
 import '../../../../core/storage/local_store.dart';
 import '../../../../core/widgets/app_widgets.dart';
+import '../../../../core/widgets/mini_segmented.dart';
 import '../finance_board_page.dart';
 import '../logic/finance_api.dart';
 import '../logic/finance_models.dart';
@@ -51,7 +53,15 @@ const List<_Asset> _kAssets = <_Asset>[
   _Asset(id: 'ndx', name: '纳斯达克100', secid: '100.NDX', type: '海外指数'),
   _Asset(id: 'spx', name: '标普500', secid: '100.SPX', type: '海外指数'),
   _Asset(id: 'dividend', name: '红利（中证红利）', secid: '1.000922'),
+  _Asset(id: 'dividend_low_vol', name: '南方红利低波50', secid: '1.515450'),
   _Asset(id: 'cash', name: '现金', secid: 'cash', type: '现金', cash: true),
+];
+
+/// 新建时只放三类基础资产，其余从「添加资产」里按需加。
+const List<_Asset> _kDefaultAssets = <_Asset>[
+  _Asset(id: 'stock', name: '股票（沪深300）', secid: '1.000300'),
+  _Asset(id: 'bond', name: '债券（上证国债）', secid: '1.000012'),
+  _Asset(id: 'gold', name: '黄金（伦敦金）', secid: '122.XAU', type: '商品'),
 ];
 
 /// 添加资产时可选的指数 / 标的。
@@ -62,6 +72,7 @@ const List<_Asset> _kAssetChoices = <_Asset>[
   _Asset(id: 'c_zz500', name: '中证500', secid: '1.000905'),
   _Asset(id: 'c_zz1000', name: '中证1000', secid: '1.000852'),
   _Asset(id: 'c_dividend', name: '中证红利', secid: '1.000922'),
+  _Asset(id: 'c_dividend_low_vol', name: '南方红利低波50', secid: '1.515450'),
   _Asset(id: 'c_bond', name: '上证国债', secid: '1.000012', type: '债券'),
   _Asset(id: 'c_ndx', name: '纳斯达克100', secid: '100.NDX', type: '海外指数'),
   _Asset(id: 'c_spx', name: '标普500', secid: '100.SPX', type: '海外指数'),
@@ -159,13 +170,19 @@ class _FinanceBacktestPageState extends State<FinanceBacktestPage> {
   static const String _weightsKey = 'finance_backtest_weights_v1';
   static const String _strategiesKey = 'finance_backtest_strategies_v2';
   static const String _assetsKey = 'finance_backtest_assets_v1';
-  static const int _kDays = 500;
+  static const Map<String, int> _kRanges = <String, int>{
+    '1年': 250,
+    '3年': 750,
+    '5年': 1250,
+    '全部': 5000,
+  };
 
   String _strategyId = 'permanent';
+  String _range = '5年';
   Map<String, double> _weights =
       Map<String, double>.of(_kStrategies.first.weights);
   String _benchmark = _kStrategies.first.benchmark;
-  List<_Asset> _assets = _kAssets;
+  List<_Asset> _assets = _kDefaultAssets;
   List<_Strategy> _strategies = _kStrategies;
   BacktestResult? _result;
   bool _loading = true;
@@ -217,7 +234,19 @@ class _FinanceBacktestPageState extends State<FinanceBacktestPage> {
             if (item is Map<String, dynamic>) _Asset.fromJson(item),
         ];
         if (parsed.isNotEmpty) {
-          _assets = <_Asset>[..._kAssets, ...parsed];
+          if (assetJson?['full'] == true) {
+            // 新格式保存的是完整资产列表（含删掉内置项的意图）。
+            _assets = parsed;
+          } else {
+            // 旧格式只存自定义项，按原来的方式并回内置清单。
+            final byId = <String, _Asset>{
+              for (final asset in _kAssets) asset.id: asset,
+            };
+            for (final asset in parsed) {
+              byId[asset.id] = asset;
+            }
+            _assets = byId.values.toList(growable: false);
+          }
         }
       }
       final json = await LocalStore.readMap(_weightsKey);
@@ -234,6 +263,16 @@ class _FinanceBacktestPageState extends State<FinanceBacktestPage> {
       _weights.removeWhere(
         (key, value) => !_assets.any((asset) => asset.id == key),
       );
+      // 切到含新增资产的内置策略时补齐资产项。
+      for (final id in _weights.keys) {
+        if (_assets.any((asset) => asset.id == id)) continue;
+        final found = _kAssets.where((asset) => asset.id == id);
+        if (found.isNotEmpty) _assets = <_Asset>[..._assets, found.first];
+      }
+      final savedRange = json?['range']?.toString();
+      if (savedRange != null && _kRanges.containsKey(savedRange)) {
+        _range = savedRange;
+      }
       final savedId = json?['strategyId']?.toString();
       if (savedId != null && _allStrategies.any((item) => item.id == savedId)) {
         _strategyId = savedId;
@@ -253,15 +292,14 @@ class _FinanceBacktestPageState extends State<FinanceBacktestPage> {
           'weights': _weights,
           'strategyId': _strategyId,
           'benchmark': _benchmark,
+          'range': _range,
         }),
         LocalStore.writeMap(_strategiesKey, <String, dynamic>{
           'items': _strategies.map((item) => item.toJson()).toList(),
         }),
         LocalStore.writeMap(_assetsKey, <String, dynamic>{
-          'items': _assets
-              .where((asset) => asset.custom)
-              .map((asset) => asset.toJson())
-              .toList(),
+          'full': true,
+          'items': _assets.map((asset) => asset.toJson()).toList(),
         }),
       ]);
     } catch (_) {
@@ -276,6 +314,11 @@ class _FinanceBacktestPageState extends State<FinanceBacktestPage> {
           _strategyId = id;
           _weights = Map<String, double>.of(item.weights);
           _benchmark = item.benchmark;
+          for (final assetId in _weights.keys) {
+            if (_assets.any((asset) => asset.id == assetId)) continue;
+            final found = _kAssets.where((asset) => asset.id == assetId);
+            if (found.isNotEmpty) _assets = <_Asset>[..._assets, found.first];
+          }
         });
         await _saveState();
         await _run();
@@ -309,6 +352,13 @@ class _FinanceBacktestPageState extends State<FinanceBacktestPage> {
       if (_strategyId == strategy.id) _strategyId = _kStrategies.first.id;
     });
     await _saveState();
+  }
+
+  Future<void> _changeRange(String value) async {
+    if (value == _range || !_kRanges.containsKey(value)) return;
+    setState(() => _range = value);
+    await _saveState();
+    await _run();
   }
 
   Future<void> _setWeight(String assetId, double value) async {
@@ -381,8 +431,9 @@ class _FinanceBacktestPageState extends State<FinanceBacktestPage> {
       for (final asset in activeAssets) asset.secid,
       _benchmark,
     };
+    final days = _kRanges[_range] ?? 1250;
     final results = await Future.wait(
-      secids.map((secid) => widget.repository.history(secid, limit: _kDays)),
+      secids.map((secid) => widget.repository.history(secid, limit: days)),
     );
     if (!mounted) return;
 
@@ -462,28 +513,46 @@ class _FinanceBacktestPageState extends State<FinanceBacktestPage> {
             children: <Widget>[
               Row(
                 children: <Widget>[
-                  Expanded(
-                    child: DropdownButton<String>(
-                      key: const ValueKey('finance-backtest-strategy'),
-                      value:
-                          _allStrategies.any((item) => item.id == _strategyId)
-                              ? _strategyId
-                              : _kStrategies.first.id,
-                      isExpanded: true,
-                      items: <DropdownMenuItem<String>>[
-                        for (final item in _allStrategies)
-                          DropdownMenuItem<String>(
-                            key: ValueKey('finance-backtest-${item.id}'),
-                            value: item.id,
-                            child: Text(
-                              tr(item.name),
-                              overflow: TextOverflow.ellipsis,
+                  Container(
+                    height: 32,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    decoration: BoxDecoration(
+                      color:
+                          Theme.of(context).colorScheme.surfaceContainerLowest,
+                      border: Border.all(
+                        color: Theme.of(context).colorScheme.outlineVariant,
+                      ),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButton<String>(
+                        key: const ValueKey('finance-backtest-strategy'),
+                        value:
+                            _allStrategies.any((item) => item.id == _strategyId)
+                                ? _strategyId
+                                : _kStrategies.first.id,
+                        isDense: true,
+                        itemHeight: 48,
+                        menuMaxHeight: 260,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: Theme.of(context).colorScheme.onSurface,
+                        ),
+                        items: <DropdownMenuItem<String>>[
+                          for (final item in _allStrategies)
+                            DropdownMenuItem<String>(
+                              key: ValueKey('finance-backtest-${item.id}'),
+                              value: item.id,
+                              child: Text(
+                                tr(item.name),
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
-                          ),
-                      ],
-                      onChanged: (value) {
-                        if (value != null) _applyStrategy(value);
-                      },
+                        ],
+                        onChanged: (value) {
+                          if (value != null) _applyStrategy(value);
+                        },
+                      ),
                     ),
                   ),
                   if (_currentStrategy?.custom == true)
@@ -496,23 +565,21 @@ class _FinanceBacktestPageState extends State<FinanceBacktestPage> {
                       padding: EdgeInsets.zero,
                       onPressed: () => _deleteStrategy(_currentStrategy!),
                     ),
+                  const Spacer(),
+                  TextButton.icon(
+                    key: const ValueKey('finance-backtest-save-strategy'),
+                    onPressed: () async {
+                      final name = await showDialog<String>(
+                        context: context,
+                        builder: (_) => const _StrategyNameDialog(),
+                      );
+                      if (name != null) await _saveStrategy(name);
+                    },
+                    icon: const Icon(Icons.save_outlined, size: 16),
+                    label: Text(tr('另存为')),
+                    style: compactActionButtonStyle(),
+                  ),
                 ],
-              ),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  key: const ValueKey('finance-backtest-save-strategy'),
-                  onPressed: () async {
-                    final name = await showDialog<String>(
-                      context: context,
-                      builder: (_) => const _StrategyNameDialog(),
-                    );
-                    if (name != null) await _saveStrategy(name);
-                  },
-                  icon: const Icon(Icons.save_outlined, size: 17),
-                  label: Text(tr('另存为我的策略')),
-                  style: compactActionButtonStyle(),
-                ),
               ),
             ],
           ),
@@ -571,6 +638,22 @@ class _FinanceBacktestPageState extends State<FinanceBacktestPage> {
               else if (_result == null)
                 const SizedBox.shrink()
               else ...<Widget>[
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: MiniSegmented<String>(
+                    options: <MiniSegmentedOption<String>>[
+                      for (final entry in _kRanges.entries)
+                        MiniSegmentedOption<String>(
+                          value: entry.key,
+                          label: tr(entry.key),
+                          key: ValueKey('finance-backtest-range-${entry.key}'),
+                        ),
+                    ],
+                    selected: _range,
+                    onChanged: _changeRange,
+                  ),
+                ),
+                const SizedBox(height: 8),
                 Row(
                   children: <Widget>[
                     Expanded(
@@ -645,50 +728,36 @@ class _FinanceBacktestPageState extends State<FinanceBacktestPage> {
 
   Widget _weightRow(_Asset asset) {
     final value = _weights[asset.id] ?? 0;
-    final others = _weights.entries
-        .where((entry) => entry.key != asset.id)
-        .fold<double>(0, (sum, entry) => sum + entry.value);
-    final max = (100 - others).clamp(0.0, 100.0);
     return Padding(
       key: ValueKey('finance-backtest-asset-${asset.id}'),
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(
         children: <Widget>[
-          SizedBox(
-            width: 108,
+          Expanded(
             child: Text(
               tr(asset.name),
               style: const TextStyle(fontSize: 12),
               overflow: TextOverflow.ellipsis,
             ),
           ),
-          Expanded(
-            child: Slider(
-              value: value.clamp(0, max),
-              min: 0,
-              max: max <= 0 ? 1 : max,
-              divisions: 20,
-              label: '${value.round()}%',
-              onChanged: max <= 0 ? null : (next) => _setWeight(asset.id, next),
-            ),
-          ),
+          const SizedBox(width: 8),
           SizedBox(
-            width: 38,
-            child: Text(
-              '${value.round()}%',
-              textAlign: TextAlign.right,
-              style: const TextStyle(fontSize: 11.5),
+            width: 76,
+            child: _WeightInput(
+              key: ValueKey('finance-backtest-weight-${asset.id}'),
+              value: value,
+              onChanged: (next) => _setWeight(asset.id, next),
             ),
           ),
-          if (asset.custom)
-            IconButton(
-              tooltip: tr('移除资产'),
-              icon: const Icon(Icons.close, size: 15),
-              visualDensity: VisualDensity.compact,
-              constraints: compactIconConstraints,
-              padding: EdgeInsets.zero,
-              onPressed: () => _removeAsset(asset),
-            ),
+          IconButton(
+            key: ValueKey('finance-backtest-remove-${asset.id}'),
+            tooltip: tr('移除资产'),
+            icon: const Icon(Icons.close, size: 15),
+            visualDensity: VisualDensity.compact,
+            constraints: compactIconConstraints,
+            padding: EdgeInsets.zero,
+            onPressed: () => _removeAsset(asset),
+          ),
         ],
       ),
     );
@@ -699,17 +768,22 @@ class _FinanceBacktestPageState extends State<FinanceBacktestPage> {
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Row(
           children: <Widget>[
-            const SizedBox(
-                width: 108, child: Text('现金', style: TextStyle(fontSize: 12))),
-            const Expanded(child: SizedBox.shrink()),
-            SizedBox(
-              width: 38,
+            Expanded(
               child: Text(
-                '${_cashWeight.round()}%',
+                tr('现金（自动）'),
+                style: const TextStyle(fontSize: 12),
+              ),
+            ),
+            const SizedBox(width: 8),
+            SizedBox(
+              width: 76,
+              child: Text(
+                '${_cashWeight.toStringAsFixed(1)}%',
                 textAlign: TextAlign.right,
                 style: const TextStyle(fontSize: 11.5),
               ),
             ),
+            SizedBox(width: compactIconConstraints.minWidth),
           ],
         ),
       );
@@ -730,6 +804,81 @@ class _FinanceBacktestPageState extends State<FinanceBacktestPage> {
             ),
           ),
         ],
+      );
+}
+
+/// 手动输入百分比：比滑块更适合精确调整，外部改策略时同步显示。
+class _WeightInput extends StatefulWidget {
+  const _WeightInput({
+    super.key,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final double value;
+  final ValueChanged<double> onChanged;
+
+  @override
+  State<_WeightInput> createState() => _WeightInputState();
+}
+
+class _WeightInputState extends State<_WeightInput> {
+  late final TextEditingController _controller =
+      TextEditingController(text: _format(widget.value));
+  final FocusNode _focus = FocusNode();
+
+  static String _format(double value) => value == value.roundToDouble()
+      ? value.toStringAsFixed(0)
+      : value.toStringAsFixed(1);
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(() {
+      if (!_focus.hasFocus) _sync();
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant _WeightInput oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_focus.hasFocus && oldWidget.value != widget.value) _sync();
+  }
+
+  void _sync() {
+    final text = _format(widget.value);
+    if (_controller.text != text) _controller.text = text;
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => TextField(
+        key: const ValueKey('finance-backtest-weight-input'),
+        controller: _controller,
+        focusNode: _focus,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        inputFormatters: <TextInputFormatter>[
+          FilteringTextInputFormatter.allow(RegExp(r'^\d{0,3}(\.\d{0,2})?$')),
+        ],
+        textAlign: TextAlign.right,
+        style: const TextStyle(fontSize: 12),
+        onChanged: (text) => widget.onChanged(double.tryParse(text) ?? 0),
+        decoration: InputDecoration(
+          isDense: true,
+          suffixText: '%',
+          suffixStyle: const TextStyle(fontSize: 10.5),
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(6),
+          ),
+        ),
       );
 }
 
@@ -796,6 +945,8 @@ class _AssetPickerState extends State<_AssetPicker> {
             DropdownButton<String>(
               key: const ValueKey('finance-backtest-asset-type'),
               value: _type,
+              isDense: true,
+              itemHeight: 48,
               isExpanded: true,
               items: <DropdownMenuItem<String>>[
                 for (final type in _kAssetTypes)
@@ -818,6 +969,8 @@ class _AssetPickerState extends State<_AssetPicker> {
               value: _selected != null && choices.contains(_selected)
                   ? _selected
                   : null,
+              isDense: true,
+              itemHeight: 48,
               isExpanded: true,
               items: <DropdownMenuItem<_Asset>>[
                 for (final asset in choices)

@@ -55,6 +55,12 @@ const List<FinanceInstrument> kFinanceInstruments = <FinanceInstrument>[
       id: 'zz1000', name: '中证1000', secid: '1.000852', group: '风格指数'),
   FinanceInstrument(
       id: 'dividend', name: '中证红利', secid: '1.000922', group: '风格指数'),
+  // 南方标普中国 A 股大盘红利低波 50 ETF，作为该指数的可交易代理。
+  FinanceInstrument(
+      id: 'dividend_low_vol',
+      name: '南方红利低波50',
+      secid: '1.515450',
+      group: '风格指数'),
   FinanceInstrument(id: 'bond', name: '上证国债', secid: '1.000012', group: '风格指数'),
   FinanceInstrument(
       id: 'hsi',

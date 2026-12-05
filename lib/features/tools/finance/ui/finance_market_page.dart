@@ -269,12 +269,9 @@ class _FinanceMarketPageState extends State<FinanceMarketPage> {
     final total = _totalUp + _totalDown + _totalFlat;
     final ratio = total == 0 ? 0.5 : _totalUp / total;
     final flatColor = Theme.of(context).colorScheme.outlineVariant;
-    // 三段flex与上方数字一一对应：上涨 / 平盘 / 下跌，颜色同样按 A 股红涨绿跌。
-    final flex = <int>[
-      _totalUp,
-      _totalFlat,
-      _totalDown,
-    ].map((v) => v == 0 ? 0 : (v * 1000).clamp(1, 100000).toInt()).toList();
+    // 三段宽度与上方数字一一对应：上涨 / 平盘 / 下跌，颜色按 A 股红涨绿跌。
+    // 直接按家数占全市场比例计算，不受上方文字宽度影响。
+    final flex = <int>[_totalUp, _totalFlat, _totalDown];
     final colors = <Color>[_up, flatColor, _down];
     return SectionCard(
       title: tr('涨跌行情'),
@@ -311,26 +308,32 @@ class _FinanceMarketPageState extends State<FinanceMarketPage> {
         const SizedBox(height: 8),
         ClipRRect(
           borderRadius: BorderRadius.circular(4),
-          child: SizedBox(
-            height: 8,
-            child: total == 0
-                ? Container(color: flatColor)
-                : Row(
-                    children: <Widget>[
-                      for (var i = 0; i < flex.length; i++)
-                        if (flex[i] > 0)
-                          Expanded(
-                            flex: flex[i],
-                            child: Container(color: colors[i]),
-                          ),
-                    ],
-                  ),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final width = constraints.maxWidth;
+              return SizedBox(
+                height: 8,
+                child: total == 0
+                    ? Container(color: flatColor)
+                    : Row(
+                        children: <Widget>[
+                          for (var i = 0; i < flex.length; i++)
+                            if (flex[i] > 0)
+                              Container(
+                                width: width * flex[i] / total,
+                                height: 8,
+                                color: colors[i],
+                              ),
+                        ],
+                      ),
+              );
+            },
           ),
         ),
         const SizedBox(height: 6),
         SmallHint(
           text: trf(
-            '沪深北全市场 {n} 家 · 上涨占比 {p}% · 历史为本地每日快照',
+            '沪深北全市场 {n} 家 · 上涨占比 {p}% · 历史仅本地每日快照（无公开历史接口）',
             {'n': total, 'p': (ratio * 100).toStringAsFixed(1)},
           ),
         ),

@@ -347,6 +347,13 @@ void main() {
     expect(history.data, isEmpty);
   });
 
+  test('南方红利低波50可作为行情与回测标的', () {
+    final instrument = instrumentById('dividend_low_vol');
+    expect(instrument, isNotNull);
+    expect(instrument!.secid, '1.515450');
+    expect(instrument.group, '风格指数');
+  });
+
   test('ETF 资金流历史可单独读取', () async {
     final repo = FinanceRepository(source: _FakeSource());
     final result = await repo.etfFlowHistory('1.510300');

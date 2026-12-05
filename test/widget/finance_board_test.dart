@@ -130,7 +130,7 @@ void main() {
     expect(find.text('MA5'), findsOneWidget);
     expect(find.text('MA10'), findsOneWidget);
     expect(find.text('MA20'), findsOneWidget);
-    expect(find.textContaining('双指水平缩放'), findsOneWidget);
+    expect(find.textContaining('双指水平缩放'), findsNothing);
     expect(find.byKey(const ValueKey('finance-kline-zoom-in')), findsOneWidget);
     await tester.tap(find.text('月K'));
     await tester.pumpAndSettle();
@@ -192,7 +192,21 @@ void main() {
     expect(find.byKey(const ValueKey('finance-backtest-strategy')),
         findsOneWidget);
     expect(find.byKey(const ValueKey('finance-backtest-run')), findsOneWidget);
+    expect(find.text('另存为'), findsOneWidget);
+    expect(find.byKey(const ValueKey('finance-backtest-asset-stock')),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey('finance-backtest-asset-bond')),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey('finance-backtest-asset-gold')),
+        findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('finance-backtest-asset-ndx')), findsNothing);
     expect(find.byKey(const ValueKey('finance-backtest-asset-cash')),
+        findsOneWidget);
+    // 回测时间尺度可选。
+    expect(find.byKey(const ValueKey('finance-backtest-range-1年')),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey('finance-backtest-range-5年')),
         findsOneWidget);
     expect(
         find.byKey(const ValueKey('finance-backtest-chart')), findsOneWidget);

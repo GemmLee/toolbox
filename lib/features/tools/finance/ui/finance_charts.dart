@@ -6,6 +6,13 @@ import '../../../../core/widgets/mini_segmented.dart';
 import '../logic/finance_api.dart';
 import '../logic/finance_models.dart';
 
+/// A 股口径：红涨绿跌。
+const Color _upColor = Color(0xFFD93B48);
+const Color _downColor = Color(0xFF2E9E5B);
+
+/// K 线横轴只保留月日，省去年份。
+String _shortDate(String date) => date.length >= 10 ? date.substring(5) : date;
+
 /// 顶部数据时点条：显示数据自身日期，而不是「刚才取数」的时间。
 class FinanceDataStamp extends StatelessWidget {
   const FinanceDataStamp({
@@ -781,8 +788,9 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
         painter: _LinePainter(
           points: _trends.map((p) => p.price).toList(),
           average: _trends.map((p) => p.average).toList(),
-          baseline: widget.quote?.price ?? 0,
-          lineColor: Theme.of(context).colorScheme.primary,
+          baseline: widget.quote?.price ?? _trends.first.price,
+          upColor: _upColor,
+          downColor: _downColor,
           gridColor:
               Theme.of(context).colorScheme.outlineVariant.withOpacity(0.45),
           labelColor: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -1021,12 +1029,6 @@ class _FinanceCandleChartState extends State<FinanceCandleChart> {
                   fontSize: 10.5, color: theme.colorScheme.onSurfaceVariant),
             ),
           ),
-        Padding(
-          padding: const EdgeInsets.only(top: 2, left: 8),
-          child: SmallHint(
-            text: tr('双指水平缩放 · 单指左右拖动平移 · 点按看 OHLC'),
-          ),
-        ),
       ],
     );
   }
@@ -1037,7 +1039,8 @@ class _LinePainter extends CustomPainter {
     required this.points,
     required this.average,
     required this.baseline,
-    required this.lineColor,
+    required this.upColor,
+    required this.downColor,
     required this.gridColor,
     required this.labelColor,
     required this.firstLabel,
@@ -1047,7 +1050,8 @@ class _LinePainter extends CustomPainter {
   final List<double> points;
   final List<double> average;
   final double baseline;
-  final Color lineColor;
+  final Color upColor;
+  final Color downColor;
   final Color gridColor;
   final Color labelColor;
   final String firstLabel;
@@ -1094,10 +1098,58 @@ class _LinePainter extends CustomPainter {
       );
     }
     _drawPath(canvas, x, y, average, gridColor, 1.0);
-    _drawPath(canvas, x, y, points, lineColor, 1.8);
+    // 分时线以昨收（0 轴）为界：上方红、下方绿。
+    _drawBaselineSplit(canvas, x, y, points);
     _text(canvas, Offset(left, size.height - 14), firstLabel, labelColor, 9);
     _text(canvas, Offset(left + w - lastLabel.length * 5.2, size.height - 14),
         lastLabel, labelColor, 9);
+  }
+
+  /// 以昨收价切分分时线：线段整体在 0 轴上方画红、下方画绿，
+  /// 跨过 0 轴的那一小段用线性插值在交界处换色。
+  void _drawBaselineSplit(
+    Canvas canvas,
+    double Function(int) x,
+    double Function(double) y,
+    List<double> values,
+  ) {
+    if (values.isEmpty) return;
+    if (values.length == 1) {
+      canvas.drawCircle(
+        Offset(x(0), y(values.first)),
+        1.8,
+        Paint()..color = values.first >= baseline ? upColor : downColor,
+      );
+      return;
+    }
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.8
+      ..strokeJoin = StrokeJoin.round;
+    for (var i = 0; i + 1 < values.length; i++) {
+      final a = values[i];
+      final b = values[i + 1];
+      final aboveA = a >= baseline;
+      final aboveB = b >= baseline;
+      final start = Offset(x(i), y(a));
+      final end = Offset(x(i + 1), y(b));
+      if (aboveA == aboveB) {
+        canvas.drawLine(
+            start, end, paint..color = aboveA ? upColor : downColor);
+        continue;
+      }
+      final t = (b - a).abs() < 1e-9
+          ? 0.0
+          : ((baseline - a) / (b - a)).clamp(0.0, 1.0);
+      final crossing = Offset(
+        start.dx + (end.dx - start.dx) * t,
+        y(baseline),
+      );
+      canvas.drawLine(
+          start, crossing, paint..color = aboveA ? upColor : downColor);
+      canvas.drawLine(
+          crossing, end, paint..color = aboveA ? downColor : upColor);
+    }
   }
 
   void _drawPath(
@@ -1128,7 +1180,9 @@ class _LinePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_LinePainter old) =>
-      old.points != points || old.average != average;
+      old.points != points ||
+      old.average != average ||
+      old.baseline != baseline;
 }
 
 class _CandlePainter extends CustomPainter {
@@ -1311,16 +1365,28 @@ class _CandlePainter extends CustomPainter {
           points[selected!].close.toStringAsFixed(2), labelColor, 9);
     }
 
-    _text(canvas, Offset(left, size.height - 13), points.first.date, labelColor,
-        9);
-    final last = points.last.date;
-    _text(
-      canvas,
-      Offset(left + w - last.length * 5.2, size.height - 13),
-      last,
-      labelColor,
-      9,
-    );
+    // 横轴多标几个日期，省去年份；窄屏时退回首尾两个。
+    final short = points.map((p) => _shortDate(p.date)).toList();
+    final narrow = w < 230 || short.length < 3;
+    final indices = narrow
+        ? <int>[0, short.length - 1]
+        : <int>[0, short.length ~/ 3, short.length * 2 ~/ 3, short.length - 1];
+    final seen = <int>{};
+    for (final i in indices) {
+      if (!seen.add(i)) continue;
+      final label = short[i];
+      final textW = label.length * 5.2;
+      var dx =
+          left + (points.length == 1 ? w / 2 : i / (points.length - 1) * w);
+      if (i == 0) {
+        dx = left;
+      } else if (i == points.length - 1) {
+        dx = left + w - textW;
+      } else {
+        dx -= textW / 2;
+      }
+      _text(canvas, Offset(dx, size.height - 13), label, labelColor, 9);
+    }
   }
 
   @override
