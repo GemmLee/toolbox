@@ -5,11 +5,15 @@ class MiniSegmentedOption<T> {
   const MiniSegmentedOption({
     required this.value,
     required this.label,
+    this.icon,
     this.key,
   });
 
   final T value;
   final String label;
+
+  /// 可选图标，与文字并排显示。
+  final IconData? icon;
 
   /// 落在可选文本上的 key，方便测试直接点某一段。
   final Key? key;
@@ -29,6 +33,7 @@ class MiniSegmented<T> extends StatelessWidget {
     this.height = 30,
     this.fontSize = 12.5,
     this.expanded = false,
+    this.enabled = true,
   });
 
   final List<MiniSegmentedOption<T>> options;
@@ -39,6 +44,9 @@ class MiniSegmented<T> extends StatelessWidget {
 
   /// true 时各段等分可用宽度；false 时按文字宽度紧凑排列。
   final bool expanded;
+
+  /// false 时整组置灰且不可点（对齐 SegmentedButton 的禁用态）。
+  final bool enabled;
 
   @override
   Widget build(BuildContext context) {
@@ -52,8 +60,10 @@ class MiniSegmented<T> extends StatelessWidget {
       }
       final segment = _Segment(
         label: option.label,
+        icon: option.icon,
         textKey: option.key,
         active: option.value == selected,
+        enabled: enabled,
         radius: radius,
         fontSize: fontSize,
         onTap: () => onChanged(option.value),
@@ -80,14 +90,18 @@ class _Segment extends StatelessWidget {
   const _Segment({
     required this.label,
     required this.active,
+    required this.enabled,
     required this.radius,
     required this.fontSize,
     required this.onTap,
+    this.icon,
     this.textKey,
   });
 
   final String label;
+  final IconData? icon;
   final bool active;
+  final bool enabled;
   final BorderRadius radius;
   final double fontSize;
   final VoidCallback onTap;
@@ -96,26 +110,38 @@ class _Segment extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final foreground = active ? scheme.primary : scheme.onSurfaceVariant;
     return Material(
       color: active ? scheme.primary.withOpacity(0.16) : Colors.transparent,
       borderRadius: radius,
       child: InkWell(
         borderRadius: radius,
-        onTap: onTap,
+        onTap: enabled ? onTap : null,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 10),
           child: Center(
-            child: Text(
-              label,
-              key: textKey,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: fontSize,
-                height: 1.1,
-                fontWeight: active ? FontWeight.w600 : FontWeight.w400,
-                color: active ? scheme.primary : scheme.onSurfaceVariant,
-              ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                if (icon != null) ...<Widget>[
+                  Icon(icon, size: fontSize + 3, color: foreground),
+                  const SizedBox(width: 4),
+                ],
+                Flexible(
+                  child: Text(
+                    label,
+                    key: textKey,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: fontSize,
+                      height: 1.1,
+                      fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                      color: foreground,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),

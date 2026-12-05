@@ -12,6 +12,7 @@ import 'chess_sound.dart';
 import 'game_controller.dart';
 import 'rules/rules_engine.dart';
 import '../../../core/widgets/app_widgets.dart';
+import '../../../core/widgets/mini_segmented.dart';
 
 /// 象棋对局页：正常 / 揭棋 × 双人 / 电脑（三档难度）。
 class ChessPage extends StatefulWidget {
@@ -37,8 +38,8 @@ class ChessPageState extends State<ChessPage> {
     _ownsController = widget.controller == null;
     controller = widget.controller ?? ChessGameController();
     controller.addListener(_onUpdate);
-    controller.onMovePlayed = (feedback) =>
-        unawaited(ChessSound.instance.onMove(feedback));
+    controller.onMovePlayed =
+        (feedback) => unawaited(ChessSound.instance.onMove(feedback));
     unawaited(_initSound());
   }
 
@@ -180,8 +181,8 @@ class ChessPageState extends State<ChessPage> {
 
   /// 进入摆子模式，编辑完成后选择对手并开局。
   Future<void> _openEditor() async {
-    final fen = await Navigator.of(context).push<String>(MaterialPageRoute<
-        String>(
+    final fen =
+        await Navigator.of(context).push<String>(MaterialPageRoute<String>(
       builder: (_) => BoardEditorPage(
         initialFen:
             controller.mode == ChessMode.normal ? controller.engine.fen : null,
@@ -203,33 +204,30 @@ class ChessPageState extends State<ChessPage> {
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              SegmentedButton<OpponentKind>(
-                segments: <ButtonSegment<OpponentKind>>[
-                  ButtonSegment<OpponentKind>(
-                      value: OpponentKind.human, label: Text(tr('双人'))),
-                  ButtonSegment<OpponentKind>(
-                      value: OpponentKind.ai, label: Text(tr('电脑'))),
+              MiniSegmented<OpponentKind>(
+                options: <MiniSegmentedOption<OpponentKind>>[
+                  MiniSegmentedOption<OpponentKind>(
+                      value: OpponentKind.human, label: tr('双人')),
+                  MiniSegmentedOption<OpponentKind>(
+                      value: OpponentKind.ai, label: tr('电脑')),
                 ],
-                selected: <OpponentKind>{opponent},
-                onSelectionChanged: (s) =>
-                    setState(() => opponent = s.first),
-                showSelectedIcon: false,
+                selected: opponent,
+                onChanged: (v) => setState(() => opponent = v),
               ),
               if (opponent == OpponentKind.ai)
                 Padding(
                   padding: const EdgeInsets.only(top: 10),
-                  child: SegmentedButton<AiLevel>(
-                    segments: <ButtonSegment<AiLevel>>[
-                      ButtonSegment<AiLevel>(
-                          value: AiLevel.novice, label: Text(tr('新手'))),
-                      ButtonSegment<AiLevel>(
-                          value: AiLevel.normal, label: Text(tr('普通'))),
-                      ButtonSegment<AiLevel>(
-                          value: AiLevel.master, label: Text(tr('大师'))),
+                  child: MiniSegmented<AiLevel>(
+                    options: <MiniSegmentedOption<AiLevel>>[
+                      MiniSegmentedOption<AiLevel>(
+                          value: AiLevel.novice, label: tr('新手')),
+                      MiniSegmentedOption<AiLevel>(
+                          value: AiLevel.normal, label: tr('普通')),
+                      MiniSegmentedOption<AiLevel>(
+                          value: AiLevel.master, label: tr('大师')),
                     ],
-                    selected: <AiLevel>{level},
-                    onSelectionChanged: (s) => setState(() => level = s.first),
-                    showSelectedIcon: false,
+                    selected: level,
+                    onChanged: (v) => setState(() => level = v),
                   ),
                 ),
             ],
@@ -510,7 +508,6 @@ class _SetupBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
       child: Column(
@@ -518,35 +515,32 @@ class _SetupBar extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: SegmentedButton<ChessMode>(
+                child: MiniSegmented<ChessMode>(
                   key: const ValueKey('chess-mode'),
-                  segments: <ButtonSegment<ChessMode>>[
-                    ButtonSegment<ChessMode>(
-                        value: ChessMode.normal, label: Text(tr('正常'))),
-                    ButtonSegment<ChessMode>(
-                        value: ChessMode.jieqi, label: Text(tr('揭棋'))),
+                  expanded: true,
+                  options: <MiniSegmentedOption<ChessMode>>[
+                    MiniSegmentedOption<ChessMode>(
+                        value: ChessMode.normal, label: tr('正常')),
+                    MiniSegmentedOption<ChessMode>(
+                        value: ChessMode.jieqi, label: tr('揭棋')),
                   ],
-                  selected: <ChessMode>{controller.mode},
-                  onSelectionChanged: (s) => controller.newGame(mode: s.first),
-                  showSelectedIcon: false,
-                  style: _compactStyle(theme),
+                  selected: controller.mode,
+                  onChanged: (v) => controller.newGame(mode: v),
                 ),
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: SegmentedButton<OpponentKind>(
+                child: MiniSegmented<OpponentKind>(
                   key: const ValueKey('chess-opponent'),
-                  segments: <ButtonSegment<OpponentKind>>[
-                    ButtonSegment<OpponentKind>(
-                        value: OpponentKind.human, label: Text(tr('双人'))),
-                    ButtonSegment<OpponentKind>(
-                        value: OpponentKind.ai, label: Text(tr('电脑'))),
+                  expanded: true,
+                  options: <MiniSegmentedOption<OpponentKind>>[
+                    MiniSegmentedOption<OpponentKind>(
+                        value: OpponentKind.human, label: tr('双人')),
+                    MiniSegmentedOption<OpponentKind>(
+                        value: OpponentKind.ai, label: tr('电脑')),
                   ],
-                  selected: <OpponentKind>{controller.opponent},
-                  onSelectionChanged: (s) =>
-                      controller.newGame(opponent: s.first),
-                  showSelectedIcon: false,
-                  style: _compactStyle(theme),
+                  selected: controller.opponent,
+                  onChanged: (v) => controller.newGame(opponent: v),
                 ),
               ),
             ],
@@ -554,34 +548,24 @@ class _SetupBar extends StatelessWidget {
           if (controller.opponent == OpponentKind.ai)
             Padding(
               padding: const EdgeInsets.only(top: 6),
-              child: SegmentedButton<AiLevel>(
+              child: MiniSegmented<AiLevel>(
                 key: const ValueKey('chess-level'),
-                segments: <ButtonSegment<AiLevel>>[
-                  ButtonSegment<AiLevel>(
-                      value: AiLevel.novice, label: Text(tr('新手'))),
-                  ButtonSegment<AiLevel>(
-                      value: AiLevel.normal, label: Text(tr('普通'))),
-                  ButtonSegment<AiLevel>(
-                      value: AiLevel.master, label: Text(tr('大师'))),
+                options: <MiniSegmentedOption<AiLevel>>[
+                  MiniSegmentedOption<AiLevel>(
+                      value: AiLevel.novice, label: tr('新手')),
+                  MiniSegmentedOption<AiLevel>(
+                      value: AiLevel.normal, label: tr('普通')),
+                  MiniSegmentedOption<AiLevel>(
+                      value: AiLevel.master, label: tr('大师')),
                 ],
-                selected: <AiLevel>{controller.level},
-                onSelectionChanged: (s) => controller.newGame(level: s.first),
-                showSelectedIcon: false,
-                style: _compactStyle(theme),
+                selected: controller.level,
+                onChanged: (v) => controller.newGame(level: v),
               ),
             ),
         ],
       ),
     );
   }
-
-  ButtonStyle _compactStyle(ThemeData theme) => ButtonStyle(
-        visualDensity: VisualDensity.compact,
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        textStyle: WidgetStatePropertyAll<TextStyle>(
-          theme.textTheme.bodySmall ?? const TextStyle(),
-        ),
-      );
 }
 
 class _StatusBar extends StatelessWidget {
@@ -595,8 +579,7 @@ class _StatusBar extends StatelessWidget {
     final isRed = controller.sideToMove == 0;
     final over = controller.result != GameResult.playing;
     final color = isRed ? const Color(0xFFC62828) : const Color(0xFF2B2B2B);
-    final text =
-        over ? tr('对局结束') : (isRed ? tr('红方走子') : tr('黑方走子'));
+    final text = over ? tr('对局结束') : (isRed ? tr('红方走子') : tr('黑方走子'));
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
@@ -677,8 +660,8 @@ class _CapturedRow extends StatelessWidget {
     if (redCaptures.isEmpty && blackCaptures.isEmpty) {
       return const SizedBox(height: 4);
     }
-    Widget line(String key, String label, List<CapturedPiece> items,
-        Color color) {
+    Widget line(
+        String key, String label, List<CapturedPiece> items, Color color) {
       return Row(
         children: [
           SizedBox(
@@ -688,9 +671,7 @@ class _CapturedRow extends StatelessWidget {
                       ?.copyWith(fontWeight: FontWeight.w600))),
           Expanded(
             child: Text(
-              items
-                  .map((e) => e.hidden ? tr('暗') : chars.of(e.code))
-                  .join(' '),
+              items.map((e) => e.hidden ? tr('暗') : chars.of(e.code)).join(' '),
               key: ValueKey<String>(key),
               style: theme.textTheme.bodyLarge
                   ?.copyWith(color: color, fontWeight: FontWeight.w700),
@@ -706,7 +687,8 @@ class _CapturedRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Column(
         children: [
-          line('captures-red', tr('红方吃子'), redCaptures, const Color(0xFFC62828)),
+          line(
+              'captures-red', tr('红方吃子'), redCaptures, const Color(0xFFC62828)),
           const SizedBox(height: 2),
           line('captures-black', tr('黑方吃子'), blackCaptures,
               const Color(0xFF2B2B2B)),

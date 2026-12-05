@@ -3,11 +3,12 @@ import 'package:flutter/material.dart';
 import '../../core/tool_registry.dart';
 import 'assistant/ui/assistant_page.dart';
 import 'autoclick/auto_click_page.dart';
-import 'chess/chess_page.dart';
 import 'credentials/ui/credential_page.dart';
 import 'crypto/crypto_page.dart';
 import 'device_status/device_status_page.dart';
+import 'finance/finance_board_page.dart';
 import 'idphoto/id_photo_page.dart';
+import 'mini_games/mini_games_page.dart';
 import 'link_parser/link_parser_page.dart';
 import 'measure/measure_page.dart';
 import 'news/daily_news_page.dart';
@@ -112,23 +113,26 @@ void registerBuiltinTools() {
       builder: (_) => const DeviceStatusPage(),
     ),
     ToolDefinition(
-      id: 'chess',
-      name: '象棋',
-      description: '中国象棋与揭棋 · 双人 / 电脑三档难度',
-      icon: Icons.grid_on_outlined,
+      id: 'mini_games',
+      name: '小游戏',
+      description: '象棋等小游戏 · 可自行添加与管理',
+      icon: Icons.sports_esports_outlined,
       category: '娱乐',
       accent: const Color(0xFFB5533C),
       keywords: <String>[
+        '小游戏',
+        '游戏',
         '象棋',
         '中国象棋',
         '揭棋',
         '下棋',
         '棋',
+        'games',
         'chess',
         'xiangqi',
         'jieqi',
       ],
-      builder: (_) => const ChessPage(),
+      builder: (_) => const MiniGamesPage(),
     ),
     ToolDefinition(
       id: 'assistant',
@@ -449,6 +453,38 @@ void registerBuiltinTools() {
         'qualification',
       ],
       builder: (_) => const CredentialPage(),
+    ),
+    ToolDefinition(
+      id: 'finance_board',
+      name: '金融看板',
+      description: '大盘指数 · 市场行情 · 指标测算',
+      icon: Icons.show_chart_outlined,
+      category: '财务',
+      accent: const Color(0xFFD93B48),
+      keywords: <String>[
+        '金融',
+        '看板',
+        '大盘',
+        '指数',
+        '上证',
+        '深证',
+        '科创',
+        '创业',
+        '北证',
+        '红利',
+        '债券',
+        '黄金',
+        '行情',
+        '成交额',
+        '市场情绪',
+        'ETF',
+        '分位',
+        'finance',
+        'market',
+        'index',
+        'stock',
+      ],
+      builder: (_) => const FinanceBoardPage(),
     ),
   ]);
 }

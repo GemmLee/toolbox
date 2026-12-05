@@ -55,16 +55,16 @@ class ToolRegistry {
   static const Set<String> defaultFoldedIds = <String>{
     'id_photo',
     'crypto',
-    'chess',
+    'mini_games',
+    'watermark',
     'typhoon',
     'qrcode',
     'news',
     'measure',
   };
 
-  /// 迁移标记：旧版本曾把水印默认折叠，升级后一次性把它从折叠栏放出。
-  static const String _watermarkFoldMigratedKey =
-      'tool_folded_watermark_migrated';
+  /// 迁移标记：旧版本曾把水印从折叠栏放出，升级后一次性收回去。
+  static const String _watermarkRefoldedKey = 'tool_folded_watermark_refolded';
 
   /// 迁移标记：测量工具改为默认折叠，老用户已有偏好时一次性把它收进去。
   static const String _measureFoldMigratedKey = 'tool_folded_measure_migrated';
@@ -199,13 +199,11 @@ class ToolRegistry {
         ..clear()
         ..addAll(ids.where(known.contains));
 
-      // 一次性迁移：旧默认折叠过水印的老用户升级后也把它放出折叠栏。
-      final migrated = await LocalStore.readMap(_watermarkFoldMigratedKey);
-      if (migrated?['done'] != true && _folded.remove('watermark')) {
-        await _writeFolded();
-      }
-      if (migrated?['done'] != true) {
-        await LocalStore.writeMap(_watermarkFoldMigratedKey, {'done': true});
+      // 一次性迁移：水印改为默认折叠，老用户的偏好也收进去一次。
+      final migrated = await LocalStore.readMap(_watermarkRefoldedKey);
+      if (migrated?['done'] != true && known.contains('watermark')) {
+        if (_folded.add('watermark')) await _writeFolded();
+        await LocalStore.writeMap(_watermarkRefoldedKey, {'done': true});
       }
 
       // 一次性迁移：老用户的偏好记录里没有 measure，升级后收进折叠栏。
@@ -223,11 +221,20 @@ class ToolRegistry {
   static Future<void> loadOrder() async {
     try {
       final json = await LocalStore.readMap(orderKey);
+      final known = _tools.map((tool) => tool.id).toSet();
       final ids = (json?['ids'] as List<dynamic>?)
               ?.whereType<String>()
               .toList(growable: false) ??
           const <String>[];
-      if (ids.isNotEmpty) applyOrder(ids);
+      if (ids.isEmpty) return;
+      // 象棋并入小游戏后，老用户保存的顺序里旧 id 仍占原来的位置。
+      final mapped = <String>[];
+      for (final id in ids) {
+        final next =
+            id == 'chess' && known.contains('mini_games') ? 'mini_games' : id;
+        if (!mapped.contains(next)) mapped.add(next);
+      }
+      applyOrder(mapped);
     } catch (_) {
       // 读取失败按默认顺序展示。
     }

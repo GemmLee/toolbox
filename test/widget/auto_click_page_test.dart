@@ -175,4 +175,38 @@ void main() {
     expect(pushed, 0);
     expect(find.textContaining('已添加点击动作'), findsOneWidget);
   });
+
+  testWidgets('悬浮窗动作顺序改动回调', (tester) async {
+    _bigScreen(tester);
+    var config = AutoClickConfig.defaults().copyWith(
+      actions: <AutoClickAction>[
+        const AutoClickAction(id: 'a', type: AutoClickActionType.tap, x: 20),
+        const AutoClickAction(id: 'b', type: AutoClickActionType.tap, x: 40),
+      ],
+    );
+    void Function(List<String> ids)? actionsListener;
+    final host = AutoClickHost(
+      canDraw: () async => true,
+      accessibility: () async => true,
+      isRunning: () async => true,
+      listenPoints: (_) {},
+      listenActions: (listener) => actionsListener = listener,
+    );
+
+    await tester.pumpWidget(MaterialApp(
+      home: AutoClickPage(
+        host: host,
+        loader: () async => config,
+        saver: (value) async => config = value,
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    // 悬浮窗删除一步后回传 id 顺序，Dart 按 id 重建并落盘。
+    actionsListener?.call(<String>['b']);
+    await tester.pumpAndSettle();
+    expect(config.actions, hasLength(1));
+    expect(config.actions.single.id, 'b');
+    expect(find.text('动作序列（1）'), findsOneWidget);
+  });
 }

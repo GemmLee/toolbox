@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/settings/tool_texts.dart';
 import '../../../core/widgets/app_widgets.dart';
+import '../../../core/widgets/mini_segmented.dart';
 import 'crypto_service.dart';
 import 'crypto_widgets.dart';
 
@@ -68,8 +69,7 @@ class _HashViewState extends State<HashView>
       if (!mounted) return;
       setState(() {
         _digests = <HashKind, String>{
-          for (final kind in HashKind.values)
-            kind: result.$1[kind.name] ?? '',
+          for (final kind in HashKind.values) kind: result.$1[kind.name] ?? '',
         };
         _hmac = result.$2;
       });
@@ -91,23 +91,22 @@ class _HashViewState extends State<HashView>
         SectionCard(
           title: tr('内容'),
           children: [
-            SegmentedButton<bool>(
-              showSelectedIcon: false,
-              segments: <ButtonSegment<bool>>[
-                ButtonSegment<bool>(
+            MiniSegmented<bool>(
+              options: <MiniSegmentedOption<bool>>[
+                MiniSegmentedOption<bool>(
                   value: false,
-                  label: Text(tr('文本')),
-                  icon: const Icon(Icons.notes, size: 16),
+                  label: tr('文本'),
+                  icon: Icons.notes,
                 ),
-                ButtonSegment<bool>(
+                MiniSegmentedOption<bool>(
                   value: true,
-                  label: Text(tr('文件')),
-                  icon: const Icon(Icons.folder_open, size: 16),
+                  label: tr('文件'),
+                  icon: Icons.folder_open,
                 ),
               ],
-              selected: <bool>{_useFile},
-              onSelectionChanged: (v) => setState(() {
-                _useFile = v.first;
+              selected: _useFile,
+              onChanged: (v) => setState(() {
+                _useFile = v;
                 _digests = <HashKind, String>{};
                 _hmac = null;
               }),

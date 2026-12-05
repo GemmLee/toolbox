@@ -330,11 +330,7 @@ class _QuizAiImportPageState extends State<QuizAiImportPage> {
             const SizedBox(height: 10),
             Text(result.bankName, style: theme.textTheme.titleMedium),
             const SizedBox(height: 2),
-            Text(
-              trf('已转换 {n} 题', {'n': result.count}),
-              style: theme.textTheme.bodySmall
-                  ?.copyWith(color: theme.colorScheme.outline),
-            ),
+            SmallHint(text: trf('已转换 {n} 题', {'n': result.count})),
             if (result.warning != null) ...[
               const SizedBox(height: 8),
               Text(result.warning!,
@@ -355,7 +351,7 @@ class _QuizAiImportPageState extends State<QuizAiImportPage> {
                   child: FilledButton(
                     key: const ValueKey('quiz-ai-confirm'),
                     onPressed: _confirmImport,
-                    child: Text(tr('确定导入')),
+                    child: Text(tr('确认导入')),
                   ),
                 ),
               ],

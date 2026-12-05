@@ -7,6 +7,7 @@ import '../../../core/platform/id_photo.dart';
 import '../../../core/settings/tool_texts.dart';
 import '../../../core/storage/app_files.dart';
 import '../../../core/widgets/app_widgets.dart';
+import '../../../core/widgets/mini_segmented.dart';
 import 'id_photo_crop_page.dart';
 import 'id_photo_spec.dart';
 
@@ -431,30 +432,28 @@ class _IdPhotoPageState extends State<IdPhotoPage> {
   }
 
   Widget _modeSelector() {
-    return SegmentedButton<IdPhotoMode>(
-      segments: <ButtonSegment<IdPhotoMode>>[
-        ButtonSegment<IdPhotoMode>(
+    return MiniSegmented<IdPhotoMode>(
+      options: <MiniSegmentedOption<IdPhotoMode>>[
+        MiniSegmentedOption<IdPhotoMode>(
           value: IdPhotoMode.photoToId,
-          icon: const Icon(Icons.face_retouching_natural_outlined, size: 18),
-          label: Text(tr('照片转证件照')),
+          label: tr('照片转证件照'),
+          icon: Icons.face_retouching_natural_outlined,
         ),
-        ButtonSegment<IdPhotoMode>(
+        MiniSegmentedOption<IdPhotoMode>(
           value: IdPhotoMode.idToSize,
-          icon: const Icon(Icons.crop_outlined, size: 18),
-          label: Text(tr('换底改尺寸')),
+          label: tr('换底改尺寸'),
+          icon: Icons.crop_outlined,
         ),
       ],
-      selected: <IdPhotoMode>{_mode},
-      showSelectedIcon: false,
-      onSelectionChanged: _busy
-          ? null
-          : (selection) => setState(() {
-                _mode = selection.first;
-                _result = null;
-                // 换模式等于换一套流程，清掉上一张照片的复用缓存。
-                _sourcePath = null;
-                _crop = null;
-              }),
+      selected: _mode,
+      enabled: !_busy,
+      onChanged: (mode) => setState(() {
+        _mode = mode;
+        _result = null;
+        // 换模式等于换一套流程，清掉上一张照片的复用缓存。
+        _sourcePath = null;
+        _crop = null;
+      }),
     );
   }
 

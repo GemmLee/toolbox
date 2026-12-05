@@ -10,6 +10,7 @@ import '../../core/settings/app_l10n.dart';
 import '../../core/settings/tool_texts.dart';
 import '../../core/storage/app_files.dart';
 import '../../core/widgets/app_widgets.dart';
+import '../../core/widgets/file_type_icon.dart';
 import '../profile/profile_repository.dart';
 import 'cache_detail_sheet.dart';
 
@@ -775,32 +776,9 @@ class _AppStoragePageState extends State<AppStoragePage> {
     );
   }
 
-  /// 文件类型图标：图片 / 文本 / 其他各用一种语义色与浅色底衬，
-  /// 让长列表里不同类型一眼可分；颜色取自主题，跟随明暗与换色。
-  Widget _fileTypeIcon(ThemeData theme, StoredFile file) {
-    final scheme = theme.colorScheme;
-    final IconData icon;
-    final Color tone;
-    if (file.isImage) {
-      icon = Icons.image_outlined;
-      tone = Colors.teal;
-    } else if (file.isText) {
-      icon = Icons.description_outlined;
-      tone = scheme.primary;
-    } else {
-      icon = Icons.insert_drive_file_outlined;
-      tone = Colors.deepOrange;
-    }
-    return Container(
-      width: 34,
-      height: 34,
-      decoration: BoxDecoration(
-        color: tone.withOpacity(0.12),
-        borderRadius: BorderRadius.circular(9),
-      ),
-      child: Icon(icon, size: 19, color: tone),
-    );
-  }
+  /// 文件类型图标与文本阅读器共用同一套映射，长列表里一眼可分。
+  Widget _fileTypeIcon(ThemeData theme, StoredFile file) =>
+      FileTypeIcon(extension: file.extension, isImage: file.isImage);
 
   static String _timeLabel(DateTime time) {
     final now = DateTime.now();

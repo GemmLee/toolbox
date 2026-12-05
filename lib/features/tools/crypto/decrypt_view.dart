@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../../../core/settings/tool_texts.dart';
 import '../../../core/storage/app_files.dart';
 import '../../../core/widgets/app_widgets.dart';
+import '../../../core/widgets/mini_segmented.dart';
 import 'crypto_mode.dart';
 import 'crypto_service.dart';
 import 'crypto_widgets.dart';
@@ -94,7 +95,8 @@ class _DecryptViewState extends State<DecryptView>
         final kind = mode.kind!;
         final password = _password.text;
         out = await Isolate.run(
-          () => CryptoService.decrypt(kind: kind, password: password, data: payload),
+          () => CryptoService.decrypt(
+              kind: kind, password: password, data: payload),
         );
       }
       if (!mounted) return;
@@ -116,9 +118,8 @@ class _DecryptViewState extends State<DecryptView>
     try {
       final text = utf8.decode(bytes);
       // 控制字符过多说明其实是二进制
-      final bad = text.runes
-          .where((c) => c < 0x09 || (c > 0x0D && c < 0x20))
-          .length;
+      final bad =
+          text.runes.where((c) => c < 0x09 || (c > 0x0D && c < 0x20)).length;
       if (text.isNotEmpty && bad / text.length > 0.05) return null;
       return text;
     } catch (_) {
@@ -131,9 +132,8 @@ class _DecryptViewState extends State<DecryptView>
     if (bytes == null) return;
     try {
       final stamp = DateTime.now().millisecondsSinceEpoch;
-      final name = _plain != null
-          ? 'decrypted-$stamp.txt'
-          : 'decrypted-$stamp.bin';
+      final name =
+          _plain != null ? 'decrypted-$stamp.txt' : 'decrypted-$stamp.bin';
       final stored = await AppStore.saveBytes(
         category: AppStoreCategory.other,
         name: name,
@@ -158,23 +158,22 @@ class _DecryptViewState extends State<DecryptView>
         SectionCard(
           title: tr('密文'),
           children: [
-            SegmentedButton<bool>(
-              showSelectedIcon: false,
-              segments: <ButtonSegment<bool>>[
-                ButtonSegment<bool>(
+            MiniSegmented<bool>(
+              options: <MiniSegmentedOption<bool>>[
+                MiniSegmentedOption<bool>(
                   value: false,
-                  label: Text(tr('Base64 文本')),
-                  icon: const Icon(Icons.notes, size: 16),
+                  label: tr('Base64 文本'),
+                  icon: Icons.notes,
                 ),
-                ButtonSegment<bool>(
+                MiniSegmentedOption<bool>(
                   value: true,
-                  label: Text(tr('文件')),
-                  icon: const Icon(Icons.folder_open, size: 16),
+                  label: tr('文件'),
+                  icon: Icons.folder_open,
                 ),
               ],
-              selected: <bool>{_useFile},
-              onSelectionChanged: (v) => setState(() {
-                _useFile = v.first;
+              selected: _useFile,
+              onChanged: (v) => setState(() {
+                _useFile = v;
                 _error = null;
                 _plain = null;
               }),

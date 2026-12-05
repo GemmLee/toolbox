@@ -80,12 +80,14 @@ class _AutoClickPageState extends State<AutoClickPage> {
   void initState() {
     super.initState();
     _host.listenPoints?.call(_onPickedPoint);
+    _host.listenActions?.call(_onActionsChanged);
     _load();
   }
 
   @override
   void dispose() {
     _host.listenPoints?.call(null);
+    _host.listenActions?.call(null);
     _interval.dispose();
     _randomDelay.dispose();
     _repeat.dispose();
@@ -212,6 +214,31 @@ class _AutoClickPageState extends State<AutoClickPage> {
     );
   }
 
+  /// 悬浮面板内删除 / 拖动排序后回传的完整动作 id 顺序。
+  /// 按 id 查回动作对象，未知 id 丢弃，保证 Dart 始终是唯一数据源。
+  void _onActionsChanged(List<String> ids) {
+    if (!mounted) return;
+    final byId = <String, AutoClickAction>{
+      for (final action in _config.actions) action.id: action,
+    };
+    final next = <AutoClickAction>[
+      for (final id in ids)
+        if (byId.containsKey(id)) byId[id]!,
+    ];
+    _setConfig(_config.copyWith(actions: next));
+    showToast(context, trf('已更新动作顺序（{n} 步）', {'n': next.length}));
+  }
+
+  /// App 内长按拖动排序。
+  void _reorderAction(int oldIndex, int newIndex) {
+    final actions = List<AutoClickAction>.of(_config.actions);
+    final target = newIndex > oldIndex ? newIndex - 1 : newIndex;
+    if (target < 0 || target >= actions.length || oldIndex == target) return;
+    final moved = actions.removeAt(oldIndex);
+    actions.insert(target, moved);
+    _setConfig(_config.copyWith(actions: actions));
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -295,7 +322,7 @@ class _AutoClickPageState extends State<AutoClickPage> {
             tooltip: tr('重命名'),
             icon: const Icon(Icons.drive_file_rename_outline, size: 18),
             visualDensity: VisualDensity.compact,
-            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+            constraints: compactIconConstraints,
             padding: EdgeInsets.zero,
             onPressed: active == null ? null : _renameProfile,
           ),
@@ -304,7 +331,7 @@ class _AutoClickPageState extends State<AutoClickPage> {
             tooltip: tr('删除方案'),
             icon: const Icon(Icons.delete_outline, size: 18),
             visualDensity: VisualDensity.compact,
-            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+            constraints: compactIconConstraints,
             padding: EdgeInsets.zero,
             onPressed: _profiles.length <= 1 ? null : _deleteProfile,
           ),
@@ -357,10 +384,6 @@ class _AutoClickPageState extends State<AutoClickPage> {
               ),
             ),
           ],
-        ),
-        const SizedBox(height: 6),
-        SmallHint(
-          text: tr('可保存多套动作序列，随时切换；方案只存在本机，导出后可备份或换设备导入'),
         ),
       ],
     );
@@ -471,12 +494,7 @@ class _AutoClickPageState extends State<AutoClickPage> {
             onPressed: _pickType,
             icon: const Icon(Icons.add, size: 18),
             label: Text(tr('添加动作')),
-            style: TextButton.styleFrom(
-              visualDensity: VisualDensity.compact,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              minimumSize: const Size(0, 32),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
+            style: compactActionButtonStyle(),
           ),
         ],
       ),
@@ -489,8 +507,16 @@ class _AutoClickPageState extends State<AutoClickPage> {
               style: theme.textTheme.bodySmall,
             ),
           ),
-        for (var i = 0; i < _config.actions.length; i++)
-          _actionTile(context, i, _config.actions[i]),
+        if (_config.actions.isNotEmpty)
+          ReorderableListView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: _config.actions.length,
+            onReorder: _reorderAction,
+            proxyDecorator: (child, index, animation) => child,
+            itemBuilder: (context, i) =>
+                _actionTile(context, i, _config.actions[i]),
+          ),
       ],
     );
   }
@@ -501,65 +527,74 @@ class _AutoClickPageState extends State<AutoClickPage> {
     return Padding(
       key: ValueKey('auto-click-action-${action.id}'),
       padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
-        children: <Widget>[
-          SizedBox(
-            width: 18,
-            child: Text(
-              '${index + 1}',
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodySmall
-                  ?.copyWith(color: scheme.onSurfaceVariant),
+      child: ReorderableDelayedDragStartListener(
+        index: index,
+        child: Row(
+          children: <Widget>[
+            Tooltip(
+              message: tr('长按拖动可调整顺序'),
+              child: Icon(Icons.drag_indicator,
+                  size: 18, color: scheme.onSurfaceVariant),
             ),
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  tr(autoClickActionLabel(action.type)),
-                  style: const TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w500,
+            const SizedBox(width: 4),
+            SizedBox(
+              width: 14,
+              child: Text(
+                '${index + 1}',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall
+                    ?.copyWith(color: scheme.onSurfaceVariant),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    tr(autoClickActionLabel(action.type)),
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
-                ),
-                Text(
-                  _describe(action),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall
-                      ?.copyWith(color: scheme.onSurfaceVariant),
-                ),
-              ],
-            ),
-          ),
-          IconButton(
-            key: ValueKey('auto-click-edit-${action.id}'),
-            icon: const Icon(Icons.edit_outlined, size: 17),
-            tooltip: tr('编辑'),
-            visualDensity: VisualDensity.compact,
-            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-            padding: EdgeInsets.zero,
-            onPressed: () => _editAction(action, index),
-          ),
-          IconButton(
-            key: ValueKey('auto-click-delete-${action.id}'),
-            icon: const Icon(Icons.delete_outline, size: 17),
-            tooltip: tr('删除'),
-            visualDensity: VisualDensity.compact,
-            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-            padding: EdgeInsets.zero,
-            onPressed: () => _setConfig(
-              _config.copyWith(
-                actions: <AutoClickAction>[
-                  for (var i = 0; i < _config.actions.length; i++)
-                    if (i != index) _config.actions[i],
+                  Text(
+                    _describe(action),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall
+                        ?.copyWith(color: scheme.onSurfaceVariant),
+                  ),
                 ],
               ),
             ),
-          ),
-        ],
+            IconButton(
+              key: ValueKey('auto-click-edit-${action.id}'),
+              icon: const Icon(Icons.edit_outlined, size: 17),
+              tooltip: tr('编辑'),
+              visualDensity: VisualDensity.compact,
+              constraints: compactIconConstraints,
+              padding: EdgeInsets.zero,
+              onPressed: () => _editAction(action, index),
+            ),
+            IconButton(
+              key: ValueKey('auto-click-delete-${action.id}'),
+              icon: const Icon(Icons.delete_outline, size: 17),
+              tooltip: tr('删除'),
+              visualDensity: VisualDensity.compact,
+              constraints: compactIconConstraints,
+              padding: EdgeInsets.zero,
+              onPressed: () => _setConfig(
+                _config.copyWith(
+                  actions: <AutoClickAction>[
+                    for (var i = 0; i < _config.actions.length; i++)
+                      if (i != index) _config.actions[i],
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

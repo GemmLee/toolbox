@@ -17,7 +17,7 @@ import kotlin.math.hypot
  */
 class OverlayBallView(context: Context) : View(context) {
 
-    enum class Glyph { SEARCH, KEYBOARD }
+    enum class Glyph { SEARCH, KEYBOARD, AUTO_CLICK }
 
     interface Host {
         /** 拖动：屏幕像素增量。 */
@@ -112,6 +112,18 @@ class OverlayBallView(context: Context) : View(context) {
                     cy + dp(3.4f),
                     solid,
                 )
+            }
+            Glyph.AUTO_CLICK -> {
+                // 播放三角 + 下方两个小点：与搜题的小球一眼可分。
+                val path = android.graphics.Path().apply {
+                    moveTo(cx - dp(4.2f), cy - dp(5f))
+                    lineTo(cx + dp(5.6f), cy - dp(0.6f))
+                    lineTo(cx - dp(4.2f), cy + dp(3.8f))
+                    close()
+                }
+                canvas.drawPath(path, solid)
+                canvas.drawCircle(cx - dp(3.6f), cy + dp(6.2f), dp(1.1f), solid)
+                canvas.drawCircle(cx + dp(1.6f), cy + dp(6.2f), dp(1.1f), solid)
             }
         }
     }

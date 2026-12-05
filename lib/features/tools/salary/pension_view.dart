@@ -97,13 +97,7 @@ class PensionView extends StatelessWidget {
                   onPressed: onOpenProfile,
                   icon: const Icon(Icons.tune, size: 16),
                   label: Text(tr('养老参数')),
-                  style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    minimumSize: const Size(0, 32),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    textStyle: const TextStyle(fontSize: 12),
-                  ),
+                  style: compactActionButtonStyle(fontSize: 12),
                 ),
                 InfoHint(
                   text: <String>[

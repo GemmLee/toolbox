@@ -135,6 +135,6 @@ String actionName(DefaultOpenAction action) => switch (action) {
 /// 动作说明（调用方用 tr() 翻译）。
 String actionDescription(DefaultOpenAction action) => switch (action) {
       DefaultOpenAction.reader => '按原文打开，md / html 渲染、json 高亮、txt 可编辑',
-      DefaultOpenAction.quizBank => '校验后直接进导入预览，确认即写入题库',
-      DefaultOpenAction.excel => '把每行一题的表格转换成题库，确认后写入',
+      DefaultOpenAction.quizBank => '校验题库文件，确认后写入题库',
+      DefaultOpenAction.excel => '把每行一题的表格转成题库，确认后写入题库',
     };

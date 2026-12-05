@@ -486,10 +486,7 @@ class _SalaryCalculatorViewState extends State<SalaryCalculatorView>
           ? [
               TextButton(
                 onPressed: _restoreCityRates,
-                style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  visualDensity: VisualDensity.compact,
-                ),
+                style: compactActionButtonStyle(),
                 child: Text(tr('用城市默认')),
               ),
             ]

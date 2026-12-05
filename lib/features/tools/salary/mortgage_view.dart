@@ -46,8 +46,7 @@ class MortgageViewState extends State<MortgageView> {
 
   /// 年限与公积金占比都按「年 / %」手动输入，不再靠选择或拖动。
   final TextEditingController _years = TextEditingController(text: '30');
-  final TextEditingController _fundShare =
-      TextEditingController(text: '30');
+  final TextEditingController _fundShare = TextEditingController(text: '30');
   final TextEditingController _name = TextEditingController();
 
   List<MortgagePlan> _plans = <MortgagePlan>[];
@@ -99,8 +98,7 @@ class MortgageViewState extends State<MortgageView> {
   double get _downRatio => _price <= 0 ? 0 : (_down / _price).clamp(0, 1);
 
   /// 年限限 1~40 年：避免手滑输入极大的数把摊销表撑爆。
-  int get _yearsValue =>
-      (int.tryParse(_years.text.trim()) ?? 30).clamp(1, 40);
+  int get _yearsValue => (int.tryParse(_years.text.trim()) ?? 30).clamp(1, 40);
 
   /// 界面按百分比输入，模型仍存 0~1 的占比，兼容已保存的方案。
   double get _fundShareValue =>
@@ -309,6 +307,8 @@ class MortgageViewState extends State<MortgageView> {
           key: const ValueKey('mortgage-new'),
           tooltip: tr('新建方案'),
           visualDensity: VisualDensity.compact,
+          constraints: compactIconConstraints,
+          padding: EdgeInsets.zero,
           onPressed: _newPlan,
           icon: const Icon(Icons.add, size: 20),
         ),
@@ -317,6 +317,8 @@ class MortgageViewState extends State<MortgageView> {
           tooltip: tr('删除当前方案'),
           visualDensity: VisualDensity.compact,
           color: theme.colorScheme.error,
+          constraints: compactIconConstraints,
+          padding: EdgeInsets.zero,
           // 没有方案时也保持可点：点一下给明确提示，而不是「按了没反应」。
           onPressed: _deletePlan,
           icon: const Icon(Icons.delete_outline, size: 20),

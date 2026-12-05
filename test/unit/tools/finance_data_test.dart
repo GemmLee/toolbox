@@ -1,0 +1,341 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:toolbox/features/tools/finance/logic/finance_api.dart';
+import 'package:toolbox/features/tools/finance/logic/finance_models.dart';
+
+import '../../support/test_env.dart';
+
+class _FakeSource extends FinanceDataSource {
+  _FakeSource({this.fail = false});
+
+  final bool fail;
+
+  @override
+  Future<List<FinanceQuote>> quotes(List<FinanceInstrument> instruments) async {
+    if (fail) throw StateError('offline');
+    return instruments
+        .map(
+          (item) => FinanceQuote(
+            code: item.secid.split('.').last,
+            name: item.name,
+            market: int.tryParse(item.secid.split('.').first) ?? 1,
+            price: 100,
+            change: 1,
+            changePercent: 1,
+            turnover: 1e10,
+          ),
+        )
+        .toList();
+  }
+
+  @override
+  Future<List<FinanceIndustry>> industries() async {
+    if (fail) throw StateError('offline');
+    return const <FinanceIndustry>[
+      FinanceIndustry(
+        name: '电子',
+        changePercent: 2.1,
+        upCount: 80,
+        downCount: 20,
+        mainFlow: 1e8,
+        turnover: 2e10,
+      ),
+    ];
+  }
+
+  @override
+  Future<List<FinanceEtfFlow>> etfFlows() async {
+    if (fail) throw StateError('offline');
+    return const <FinanceEtfFlow>[
+      FinanceEtfFlow(
+        code: '510300',
+        name: '沪深300ETF',
+        price: 4,
+        changePercent: 1,
+        mainNet: 2e8,
+      ),
+    ];
+  }
+
+  @override
+  Future<List<FinanceHistoryPoint>> history(String secid,
+      {int limit = 250, int klt = 101}) async {
+    if (fail) throw StateError('offline');
+    return List<FinanceHistoryPoint>.generate(
+      30,
+      (i) => FinanceHistoryPoint(
+        date: '2026-01-${(i + 1).toString().padLeft(2, '0')}',
+        open: 99.0 + i,
+        close: 100.0 + i,
+        high: 102.0 + i,
+        low: 98.0 + i,
+        amount: 1e11,
+      ),
+    );
+  }
+
+  @override
+  Future<List<FinanceTrendPoint>> trends(String secid) async {
+    if (fail) throw StateError('offline');
+    return const <FinanceTrendPoint>[
+      FinanceTrendPoint(time: '09:30', price: 100, average: 100),
+      FinanceTrendPoint(time: '09:31', price: 101, average: 100.5),
+    ];
+  }
+
+  @override
+  Future<FinanceBreadth> marketBreadth() async {
+    if (fail) throw StateError('offline');
+    return const FinanceBreadth(up: 3000, down: 2800, flat: 120);
+  }
+
+  @override
+  Future<List<FinanceHistoryPoint>> etfFlowHistory(String secid,
+      {int limit = 60}) async {
+    if (fail) throw StateError('offline');
+    return List<FinanceHistoryPoint>.generate(
+      10,
+      (i) => FinanceHistoryPoint(
+        date: '2026-01-${(i + 1).toString().padLeft(2, '0')}',
+        close: 1e8 * (i - 5),
+      ),
+    );
+  }
+
+  @override
+  Future<List<FinanceHistoryPoint>> marketTurnover(int days) async {
+    if (fail) throw StateError('offline');
+    return List<FinanceHistoryPoint>.generate(
+      20,
+      (i) => FinanceHistoryPoint(
+        date: '2026-01-${(i + 1).toString().padLeft(2, '0')}',
+        close: 1.6e12,
+        amount: 1.6e12,
+      ),
+    );
+  }
+}
+
+List<FinanceHistoryPoint> _series(double start, double step) =>
+    List<FinanceHistoryPoint>.generate(
+      20,
+      (i) => FinanceHistoryPoint(
+        date: '2026-02-${(i + 1).toString().padLeft(2, '0')}',
+        close: start + step * i,
+      ),
+    );
+
+void main() {
+  installCleanEnv();
+
+  test('行情模型能解析接口里的字符串数字', () {
+    final quote = FinanceQuote.fromJson(const <String, dynamic>{
+      'code': '000001',
+      'name': '上证指数',
+      'market': 1,
+      'price': '3664.02',
+      'change': '-3.74',
+      'changePercent': '-0.1',
+      'turnover': '728719919026.6',
+    });
+    expect(quote.price, 3664.02);
+    expect(quote.down, isTrue);
+    expect(quote.turnover, greaterThan(0));
+  });
+
+  test('网络失败时退回缓存并标记 stale', () async {
+    final repo = FinanceRepository(source: _FakeSource());
+    final first = await repo.quotes(const <FinanceInstrument>[
+      FinanceInstrument(id: 'sh', name: '上证', secid: '1.000001', group: ''),
+    ]);
+    expect(first.hasData, isTrue);
+    expect(first.stale, isFalse);
+
+    final offline = FinanceRepository(source: _FakeSource(fail: true));
+    final cached = await offline.quotes(
+      const <FinanceInstrument>[
+        FinanceInstrument(id: 'sh', name: '上证', secid: '1.000001', group: ''),
+      ],
+      force: true,
+    );
+    expect(cached.hasData, isTrue);
+    expect(cached.stale, isTrue);
+    expect(cached.error, contains('offline'));
+    expect(cached.data.single.name, '上证');
+  });
+
+  test('历史日线按 limit 返回并可用于分位', () async {
+    final repo = FinanceRepository(source: _FakeSource());
+    final result = await repo.history('0.399006', limit: 30);
+    expect(result.data, hasLength(30));
+    final closes = result.data.map((p) => p.close).toList();
+    final current = closes.last;
+    final percentile = closes.where((v) => v <= current).length / closes.length;
+    expect(percentile, closeTo(1, 0.001));
+    expect(result.asOf, isNotNull);
+    expect(result.data.last.amount, 1e11);
+  });
+
+  test('双指数比值按日期对齐并可算分位', () {
+    final numerator = <FinanceHistoryPoint>[
+      const FinanceHistoryPoint(date: '2026-01-01', close: 200),
+      const FinanceHistoryPoint(date: '2026-01-02', close: 240),
+      const FinanceHistoryPoint(date: '2026-01-03', close: 300),
+    ];
+    final denominator = <FinanceHistoryPoint>[
+      const FinanceHistoryPoint(date: '2026-01-01', close: 100),
+      const FinanceHistoryPoint(date: '2026-01-03', close: 150),
+      const FinanceHistoryPoint(date: '2026-01-04', close: 200),
+    ];
+    final ratio = buildRatioSeries(numerator, denominator);
+    expect(ratio, hasLength(2));
+    expect(ratio.first.close, 2);
+    expect(ratio.last.close, 2);
+    expect(percentileOf(const <double>[1, 2, 3], 2), closeTo(66.7, 0.1));
+  });
+
+  test('分时与两市成交额历史走缓存兜底', () async {
+    final repo = FinanceRepository(source: _FakeSource());
+    final trends = await repo.trends('0.399006');
+    expect(trends.data, hasLength(2));
+    expect(trends.stale, isFalse);
+    final turnover = await repo.turnoverHistory(20);
+    expect(turnover.data, hasLength(20));
+    expect(turnover.data.every((p) => p.close == 1.6e12), isTrue);
+  });
+
+  test('交易时段窗口按市场区分，伦敦金全天', () {
+    expect(FinanceTradingClock.inUpdateWindow(DateTime(2026, 12, 4, 9, 20)),
+        isTrue);
+    expect(FinanceTradingClock.inUpdateWindow(DateTime(2026, 12, 4, 12, 0)),
+        isFalse);
+    expect(FinanceTradingClock.inUpdateWindow(DateTime(2026, 12, 4, 15, 20)),
+        isTrue);
+    expect(FinanceTradingClock.inUpdateWindow(DateTime(2026, 12, 5, 10, 0)),
+        isFalse);
+    // 港股尾盘、美股夜间开盘、黄金全天。
+    expect(
+        FinanceTradingClock.inUpdateWindow(
+            DateTime(2026, 12, 4, 15, 30), FinanceSession.hk),
+        isTrue);
+    expect(
+        FinanceTradingClock.inUpdateWindow(
+            DateTime(2026, 12, 4, 22, 0), FinanceSession.us),
+        isTrue);
+    expect(
+        FinanceTradingClock.inUpdateWindow(
+            DateTime(2026, 12, 6, 10, 0), FinanceSession.metal),
+        isTrue);
+    // 批量标的只要有一个在窗口内即允许刷新。
+    expect(
+        FinanceTradingClock.anyInWindow(<FinanceSession>[
+          FinanceSession.aShare,
+          FinanceSession.metal,
+        ], DateTime(2026, 12, 5, 10, 0)),
+        isTrue);
+  });
+
+  test('伦敦金替换 COMEX 黄金并新增纳指标普', () {
+    expect(instrumentById('gold')!.secid, '122.XAU');
+    expect(instrumentById('gold')!.name, '伦敦金');
+    expect(instrumentById('ndx')!.secid, '100.NDX');
+    expect(instrumentById('spx')!.secid, '100.SPX');
+    expect(sessionOfSecid('122.XAU'), FinanceSession.metal);
+  });
+
+  test('回测纯函数按日期对齐并产出净值与回撤', () {
+    final aligned = alignCloses(<String, List<FinanceHistoryPoint>>{
+      'stock': _series(100, 1),
+      'bond': _series(100, 0.2),
+    });
+    expect(aligned, hasLength(20));
+    final result = runBacktest(
+      aligned: aligned,
+      legs: const <BacktestLeg>[
+        BacktestLeg(id: 's', secid: 'stock', weight: 50),
+        BacktestLeg(id: 'b', secid: 'bond', weight: 50),
+      ],
+      benchmarkCloses: <String, double>{
+        for (final p in _series(100, 0.5)) p.date: p.close,
+      },
+    );
+    expect(result.points, hasLength(20));
+    expect(result.benchmark, hasLength(20));
+    expect(result.points.last.value, greaterThan(1));
+    expect(result.maxDrawdown, lessThanOrEqualTo(0));
+    expect(result.totalReturn, greaterThan(0));
+  });
+
+  test('移动均线按周期计算，前 n-1 项为空', () {
+    final ma = movingAverage(const <double>[1, 2, 3, 4, 5], 3);
+    expect(ma[0], isNull);
+    expect(ma[1], isNull);
+    expect(ma[2], closeTo(2, 0.0001));
+    expect(ma[3], closeTo(3, 0.0001));
+    expect(ma[4], closeTo(4, 0.0001));
+  });
+
+  test('现金腿按年化累计且回撤为空', () {
+    final series = List<FinanceHistoryPoint>.generate(
+      253,
+      (i) => FinanceHistoryPoint(
+        date: '2026-03-${(i + 1).toString().padLeft(2, '0')}',
+        close: 100,
+      ),
+    );
+    final aligned = alignCloses(<String, List<FinanceHistoryPoint>>{
+      'cash': series,
+    });
+    final result = runBacktest(
+      aligned: aligned,
+      legs: const <BacktestLeg>[
+        BacktestLeg(id: 'c', secid: 'cash', weight: 100, cash: true),
+      ],
+      benchmarkCloses: const <String, double>{},
+    );
+    expect(result.points.last.value, closeTo(1.02, 0.001));
+    expect(result.maxDrawdown, 0);
+  });
+
+  test('非交易时段读缓存且刷新可强制联网', () async {
+    final source = _FakeSource();
+    final repo = FinanceRepository(
+      source: source,
+      now: () => DateTime(2026, 12, 4, 18, 30),
+    );
+    final first = await repo.quotes(const <FinanceInstrument>[
+      FinanceInstrument(id: 'sh', name: '上证', secid: '1.000001', group: ''),
+    ]);
+    expect(first.stale, isFalse);
+
+    final cached = await repo.quotes(const <FinanceInstrument>[
+      FinanceInstrument(id: 'sh', name: '上证', secid: '1.000001', group: ''),
+    ]);
+    expect(cached.stale, isTrue);
+    expect(cached.error, contains('非交易时段'));
+
+    final forced = await repo.quotes(
+      const <FinanceInstrument>[
+        FinanceInstrument(id: 'sh', name: '上证', secid: '1.000001', group: ''),
+      ],
+      force: true,
+    );
+    expect(forced.stale, isFalse);
+  });
+
+  test('涨跌家数写入本地日快照并可查历史', () async {
+    final repo = FinanceRepository(source: _FakeSource());
+    final breadth = await repo.breadth();
+    expect(breadth.data.single.total, 5920);
+    final history = await repo.breadthHistory();
+    expect(history.data, hasLength(1));
+    expect(history.data.single.up, 3000);
+    expect(history.data.single.date.length, 10);
+  });
+
+  test('ETF 资金流历史可单独读取', () async {
+    final repo = FinanceRepository(source: _FakeSource());
+    final result = await repo.etfFlowHistory('1.510300');
+    expect(result.data, hasLength(10));
+    expect(result.data.first.close, -5e8);
+  });
+}

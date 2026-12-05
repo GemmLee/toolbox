@@ -604,3 +604,22 @@ class MetricTile extends StatelessWidget {
     );
   }
 }
+
+/// 紧凑「图标 + 文字」小按钮的统一样式：32 高、compact、水平 8 内边距。
+/// 用于导入 / 导出 / 清理 / 参数等近似大小的操作按钮，避免各页手写样式漂移。
+ButtonStyle compactActionButtonStyle({
+  Color? foregroundColor,
+  double? fontSize,
+}) =>
+    TextButton.styleFrom(
+      foregroundColor: foregroundColor,
+      textStyle: fontSize == null ? null : TextStyle(fontSize: fontSize),
+      visualDensity: VisualDensity.compact,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      minimumSize: const Size(0, 32),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    );
+
+/// 紧凑纯图标按钮的统一约束（34×34、compact），用于卡片内的重命名 / 删除 / 导出。
+BoxConstraints get compactIconConstraints =>
+    const BoxConstraints(minWidth: 34, minHeight: 34);

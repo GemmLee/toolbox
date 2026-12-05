@@ -12,6 +12,10 @@ class AutoClickBridge {
   /// 悬浮面板「取点」回调：坐标是屏幕宽高的百分比（0~100）。
   static void Function(double x, double y)? _pointListener;
 
+  /// 悬浮面板列表改动回调：参数是改动后的完整动作 id 顺序。
+  /// 原生只回传 id，具体动作由 Dart 按 id 查回，避免双份数据漂移。
+  static void Function(List<String> ids)? _actionsChangedListener;
+
   static Future<bool> _bool(String method, [Map<String, Object?>? args]) async {
     try {
       return await _channel.invokeMethod<bool>(method, args) ?? false;
@@ -55,23 +59,45 @@ class AutoClickBridge {
 
   static Future<bool> isRunning() => _bool('isRunning');
 
-  /// 注册 / 取消「取点」回调；传 null 表示停止监听。
-  static void listenPoints(void Function(double x, double y)? listener) {
-    _pointListener = listener;
+  static bool _handlerInstalled = false;
+
+  static void Function(double x, double y)? get currentPointListener =>
+      _pointListener;
+  static void Function(List<String> ids)? get currentActionsListener =>
+      _actionsChangedListener;
+
+  /// 注册 / 取消「取点」与列表改动回调；传 null 表示停止监听某一类。
+  static void listen(
+    void Function(double x, double y)? pointListener,
+    void Function(List<String> ids)? actionsChangedListener,
+  ) {
+    _pointListener = pointListener;
+    _actionsChangedListener = actionsChangedListener;
+    if (_handlerInstalled) return;
+    _handlerInstalled = true;
     _channel.setMethodCallHandler((call) async {
-      if (call.method == 'onPointPicked') {
-        final args = call.arguments;
-        if (args is Map) {
-          final x = args['x'];
-          final y = args['y'];
-          if (x is num && y is num) {
-            _pointListener?.call(x.toDouble(), y.toDouble());
-          }
+      final args = call.arguments;
+      if (call.method == 'onPointPicked' && args is Map) {
+        final x = args['x'];
+        final y = args['y'];
+        if (x is num && y is num) {
+          _pointListener?.call(x.toDouble(), y.toDouble());
+        }
+      } else if (call.method == 'onActionsChanged' && args is Map) {
+        final raw = args['ids'];
+        if (raw is List) {
+          _actionsChangedListener?.call(
+            raw.map((e) => e.toString()).toList(growable: false),
+          );
         }
       }
       return null;
     });
   }
+
+  /// 兼容旧调用点：只注册取点回调。
+  static void listenPoints(void Function(double x, double y)? listener) =>
+      listen(listener, null);
 }
 
 /// 可注入包装：widget 测试不碰原生通道。
@@ -86,6 +112,7 @@ class AutoClickHost {
     this.isRunning = _isRunning,
     this.updateConfig = _updateConfig,
     this.listenPoints = _listenPoints,
+    this.listenActions = _listenActions,
   });
 
   final Future<bool> Function() canDraw;
@@ -100,7 +127,11 @@ class AutoClickHost {
   final Future<bool> Function(Map<String, dynamic> config)? updateConfig;
 
   /// 注册取点回调；传 null 表示这次会话不支持取点。
-  final void Function(void Function(double x, double y)? listener)? listenPoints;
+  final void Function(void Function(double x, double y)? listener)?
+      listenPoints;
+
+  /// 注册列表改动回调；传 null 表示不监听悬浮面板内的删除 / 排序。
+  final void Function(void Function(List<String> ids)? listener)? listenActions;
 
   static Future<bool> _canDraw() => AutoClickBridge.canDrawOverlay();
   static Future<bool> _requestOverlay() =>
@@ -116,5 +147,7 @@ class AutoClickHost {
   static Future<bool> _updateConfig(Map<String, dynamic> config) =>
       AutoClickBridge.updateConfig(config);
   static void _listenPoints(void Function(double x, double y)? listener) =>
-      AutoClickBridge.listenPoints(listener);
+      AutoClickBridge.listen(listener, AutoClickBridge.currentActionsListener);
+  static void _listenActions(void Function(List<String> ids)? listener) =>
+      AutoClickBridge.listen(AutoClickBridge.currentPointListener, listener);
 }

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/settings/tool_texts.dart';
 import '../../../../core/storage/local_store.dart';
 import '../../../../core/widgets/app_widgets.dart';
+import '../../../../core/widgets/mini_segmented.dart';
 import '../data/quiz_models.dart';
 import '../data/quiz_repository.dart';
 import '../logic/quiz_initials.dart';
@@ -186,26 +187,26 @@ class _QuizSearchPageState extends State<QuizSearchPage> {
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
             child: SizedBox(
               width: double.infinity,
-              child: SegmentedButton<QuizSearchMode>(
+              child: MiniSegmented<QuizSearchMode>(
                 key: const ValueKey('search-mode'),
-                showSelectedIcon: false,
-                segments: <ButtonSegment<QuizSearchMode>>[
-                  ButtonSegment<QuizSearchMode>(
+                expanded: true,
+                options: <MiniSegmentedOption<QuizSearchMode>>[
+                  MiniSegmentedOption<QuizSearchMode>(
                     value: QuizSearchMode.contains,
-                    label: Text(tr('包含')),
+                    label: tr('包含'),
                   ),
-                  ButtonSegment<QuizSearchMode>(
+                  MiniSegmentedOption<QuizSearchMode>(
                     value: QuizSearchMode.keywords,
-                    label: Text(tr('关键词')),
+                    label: tr('关键词'),
                   ),
-                  ButtonSegment<QuizSearchMode>(
+                  MiniSegmentedOption<QuizSearchMode>(
                     value: QuizSearchMode.initials,
-                    label: Text(tr('首字母')),
+                    label: tr('首字母'),
                   ),
                 ],
-                selected: <QuizSearchMode>{_mode},
-                onSelectionChanged: (selected) {
-                  setState(() => _mode = selected.first);
+                selected: _mode,
+                onChanged: (mode) {
+                  setState(() => _mode = mode);
                   _search();
                 },
               ),

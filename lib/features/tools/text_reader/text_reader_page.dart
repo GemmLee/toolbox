@@ -8,6 +8,7 @@ import '../../../core/platform/file_import_bridge.dart';
 import '../../../core/settings/tool_texts.dart';
 import '../../../core/storage/app_files.dart';
 import '../../../core/widgets/app_widgets.dart';
+import '../../../core/widgets/file_type_icon.dart';
 import 'reader_view_page.dart';
 
 /// 一次手动导入项：路径、展示名、是否为可删除的临时副本。
@@ -227,7 +228,10 @@ class _TextReaderPageState extends State<TextReaderPage> {
         final ext = file.extension;
         return ListTile(
           key: ValueKey('reader-file-${file.name}'),
-          leading: Icon(_iconOf(ext), color: _colorOf(ext, theme.colorScheme)),
+          leading: Icon(
+            fileTypeIcon(ext),
+            color: fileTypeTone(ext, theme.colorScheme),
+          ),
           title: Text(file.name, maxLines: 1, overflow: TextOverflow.ellipsis),
           subtitle: Text(
             '${tr(file.category.label)} · ${ext.toUpperCase()} · '
@@ -241,20 +245,6 @@ class _TextReaderPageState extends State<TextReaderPage> {
       },
     );
   }
-
-  IconData _iconOf(String ext) => switch (ext) {
-        'json' => Icons.data_object,
-        'md' || 'markdown' => Icons.article_outlined,
-        'html' || 'htm' => Icons.html,
-        _ => Icons.description_outlined,
-      };
-
-  Color _colorOf(String ext, ColorScheme scheme) => switch (ext) {
-        'json' => scheme.tertiary,
-        'md' || 'markdown' => scheme.primary,
-        'html' || 'htm' => scheme.error,
-        _ => scheme.secondary,
-      };
 
   String _dateOf(DateTime time) {
     String two(int v) => v.toString().padLeft(2, '0');

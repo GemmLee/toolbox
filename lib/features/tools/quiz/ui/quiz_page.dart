@@ -694,6 +694,7 @@ class _QuizHomeState extends State<_QuizHome> {
                               onPressed: _import,
                               icon: const Icon(Icons.add, size: 18),
                               label: Text(tr('导入')),
+                              style: compactActionButtonStyle(),
                             ),
                           ],
                         ],

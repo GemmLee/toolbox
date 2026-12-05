@@ -397,7 +397,7 @@ class _SalaryStatsPageState extends State<SalaryStatsPage>
       tooltip: tooltip,
       icon: Icon(icon, size: 19),
       visualDensity: VisualDensity.compact,
-      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+      constraints: compactIconConstraints,
       padding: EdgeInsets.zero,
       onPressed: onPressed,
     );
@@ -773,24 +773,23 @@ class _RecordSheetState extends State<_RecordSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            SegmentedButton<SalaryRecordKind>(
-              segments: <ButtonSegment<SalaryRecordKind>>[
-                ButtonSegment<SalaryRecordKind>(
+            MiniSegmented<SalaryRecordKind>(
+              options: <MiniSegmentedOption<SalaryRecordKind>>[
+                MiniSegmentedOption<SalaryRecordKind>(
                   value: SalaryRecordKind.daily,
-                  label: Text(tr('按日')),
+                  label: tr('按日'),
                 ),
-                ButtonSegment<SalaryRecordKind>(
+                MiniSegmentedOption<SalaryRecordKind>(
                   value: SalaryRecordKind.monthly,
-                  label: Text(tr('按月')),
+                  label: tr('按月'),
                 ),
-                ButtonSegment<SalaryRecordKind>(
+                MiniSegmentedOption<SalaryRecordKind>(
                   value: SalaryRecordKind.bonus,
-                  label: Text(tr('年终奖')),
+                  label: tr('年终奖'),
                 ),
               ],
-              selected: <SalaryRecordKind>{_kind},
-              showSelectedIcon: false,
-              onSelectionChanged: (selection) => _switchKind(selection.first),
+              selected: _kind,
+              onChanged: _switchKind,
             ),
             const SizedBox(height: 12),
             TextField(

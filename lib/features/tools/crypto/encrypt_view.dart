@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../../../core/settings/tool_texts.dart';
 import '../../../core/storage/app_files.dart';
 import '../../../core/widgets/app_widgets.dart';
+import '../../../core/widgets/mini_segmented.dart';
 import 'crypto_mode.dart';
 import 'crypto_service.dart';
 import 'crypto_widgets.dart';
@@ -67,7 +68,8 @@ class _EncryptViewState extends State<EncryptView>
         final kind = _mode.kind!;
         final password = _password.text;
         out = await Isolate.run(
-          () => CryptoService.encrypt(kind: kind, password: password, data: data),
+          () =>
+              CryptoService.encrypt(kind: kind, password: password, data: data),
         );
       }
       if (!mounted) return;
@@ -173,23 +175,22 @@ class _EncryptViewState extends State<EncryptView>
         SectionCard(
           title: tr('内容'),
           children: [
-            SegmentedButton<bool>(
-              showSelectedIcon: false,
-              segments: <ButtonSegment<bool>>[
-                ButtonSegment<bool>(
+            MiniSegmented<bool>(
+              options: <MiniSegmentedOption<bool>>[
+                MiniSegmentedOption<bool>(
                   value: false,
-                  label: Text(tr('文本')),
-                  icon: const Icon(Icons.notes, size: 16),
+                  label: tr('文本'),
+                  icon: Icons.notes,
                 ),
-                ButtonSegment<bool>(
+                MiniSegmentedOption<bool>(
                   value: true,
-                  label: Text(tr('文件')),
-                  icon: const Icon(Icons.folder_open, size: 16),
+                  label: tr('文件'),
+                  icon: Icons.folder_open,
                 ),
               ],
-              selected: <bool>{_useFile},
-              onSelectionChanged: (v) => setState(() {
-                _useFile = v.first;
+              selected: _useFile,
+              onChanged: (v) => setState(() {
+                _useFile = v;
                 _result = null;
                 _error = null;
               }),

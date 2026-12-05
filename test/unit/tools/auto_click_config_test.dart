@@ -51,6 +51,21 @@ void main() {
     expect(config.repeat, 9999);
   });
 
+  test('显示点位开关随配置往返，缺省关闭', () {
+    const plain = AutoClickConfig();
+    expect(plain.showPoints, isFalse);
+    expect(plain.toJson()['showPoints'], isFalse);
+
+    final shown = plain.copyWith(showPoints: true);
+    final restored = AutoClickConfig.fromJson(shown.toJson());
+    expect(restored.showPoints, isTrue);
+    expect(
+      AutoClickConfig.fromJson(<String, dynamic>{'showPoints': 'true'})
+          .showPoints,
+      isFalse,
+    );
+  });
+
   test('默认配置含一个示例点击，可保存到本机并读回', () async {
     final defaults = AutoClickConfig.defaults();
     expect(defaults.actions.single.type, AutoClickActionType.tap);

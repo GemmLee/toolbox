@@ -7,10 +7,17 @@ import 'engine/chess_core.dart';
 import 'rules/rules_engine.dart';
 import 'rules/xiangqi_rules.dart';
 import '../../../core/widgets/app_widgets.dart';
+import '../../../core/widgets/mini_segmented.dart';
 
 /// 每方每种棋子的数量上限。
 const Map<String, int> _kindLimit = <String, int>{
-  'k': 1, 'a': 2, 'b': 2, 'n': 2, 'r': 2, 'c': 2, 'p': 5,
+  'k': 1,
+  'a': 2,
+  'b': 2,
+  'n': 2,
+  'r': 2,
+  'c': 2,
+  'p': 5,
 };
 
 /// 棋盘编辑页：点选下方棋子托盘，再点棋盘交叉点放置 / 替换；
@@ -162,9 +169,8 @@ class _BoardEditorPageState extends State<BoardEditorPage> {
     final swapped = <String, String>{};
     final changes = <MapEntry<String, String?>>[];
     _cells.forEach((pos, code) {
-      final next = code == code.toUpperCase()
-          ? code.toLowerCase()
-          : code.toUpperCase();
+      final next =
+          code == code.toUpperCase() ? code.toLowerCase() : code.toUpperCase();
       swapped[pos] = next;
       changes.add(MapEntry(pos, code));
     });
@@ -277,7 +283,8 @@ class _BoardEditorPageState extends State<BoardEditorPage> {
                       for (final entry in _cells.entries)
                         PieceView(
                           code: entry.value,
-                          team: entry.value == entry.value.toUpperCase() ? 0 : 1,
+                          team:
+                              entry.value == entry.value.toUpperCase() ? 0 : 1,
                           pos: entry.key,
                         ),
                     ];
@@ -386,22 +393,15 @@ class _BoardEditorPageState extends State<BoardEditorPage> {
           Text(tr('先行方'), style: theme.textTheme.bodySmall),
           const SizedBox(width: 8),
           Expanded(
-            child: SegmentedButton<int>(
+            child: MiniSegmented<int>(
               key: const ValueKey('editor-side'),
-              segments: <ButtonSegment<int>>[
-                ButtonSegment<int>(value: 0, label: Text(tr('红先'))),
-                ButtonSegment<int>(value: 1, label: Text(tr('黑先'))),
+              expanded: true,
+              options: <MiniSegmentedOption<int>>[
+                MiniSegmentedOption<int>(value: 0, label: tr('红先')),
+                MiniSegmentedOption<int>(value: 1, label: tr('黑先')),
               ],
-              selected: <int>{_side},
-              onSelectionChanged: (s) => setState(() => _side = s.first),
-              showSelectedIcon: false,
-              style: ButtonStyle(
-                visualDensity: VisualDensity.compact,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                textStyle: WidgetStatePropertyAll<TextStyle>(
-                  theme.textTheme.bodySmall ?? const TextStyle(),
-                ),
-              ),
+              selected: _side,
+              onChanged: (v) => setState(() => _side = v),
             ),
           ),
         ],
@@ -442,7 +442,9 @@ class _BoardEditorPageState extends State<BoardEditorPage> {
             mainAxisAlignment: MainAxisAlignment.center,
             children: <Widget>[
               button(
-                _undoStack.isEmpty ? tr('撤消') : '${tr('撤消')}(${_undoStack.length})',
+                _undoStack.isEmpty
+                    ? tr('撤消')
+                    : '${tr('撤消')}(${_undoStack.length})',
                 _undo,
                 keyValue: 'editor-undo',
               ),

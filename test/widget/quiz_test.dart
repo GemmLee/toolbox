@@ -1211,7 +1211,7 @@ void main() {
       expect(find.text('AI题库'), findsOneWidget);
       expect(find.text('已转换 2 题'), findsOneWidget);
 
-      // 确定导入 → 预览页 → 确认导入
+      // 确认导入 → 预览页 → 确认写入
       await tester.tap(find.byKey(const ValueKey('quiz-ai-confirm')));
       await tester.pumpAndSettle();
       expect(find.text('导入预览'), findsOneWidget);
@@ -1873,7 +1873,7 @@ void main() {
   });
 
   group('Excel 导入页面', () {
-    testWidgets('转换 → 结果卡 → 查看并导入 → 预览入库', (tester) async {
+    testWidgets('转换 → 结果卡 → 预览并导入 → 预览入库', (tester) async {
       final repo = await _openRepo();
       QuizServices.testRepo = repo;
       final bytes = _xlsxBytes(<List<String>>[

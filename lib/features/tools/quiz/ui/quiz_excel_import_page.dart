@@ -209,12 +209,10 @@ class _QuizExcelImportPageState extends State<QuizExcelImportPage> {
             const SizedBox(height: 10),
             Text(r.bankName, style: theme.textTheme.titleMedium),
             const SizedBox(height: 4),
-            Text(
-              '${trf('成功 {n} 题', {'n': r.imported})} · '
-              '${trf('去重 {n} 题', {'n': r.duplicates})} · '
-              '${trf('跳过 {n} 行', {'n': r.skipped})}',
-              style: theme.textTheme.bodySmall
-                  ?.copyWith(color: theme.colorScheme.outline),
+            SmallHint(
+              text: '${trf('成功 {n} 题', {'n': r.imported})} · '
+                  '${trf('去重 {n} 题', {'n': r.duplicates})} · '
+                  '${trf('跳过 {n} 行', {'n': r.skipped})}',
             ),
             if (r.typeCounts.isNotEmpty) ...[
               const SizedBox(height: 12),
@@ -251,7 +249,7 @@ class _QuizExcelImportPageState extends State<QuizExcelImportPage> {
                   child: FilledButton(
                     key: const ValueKey('quiz-excel-confirm'),
                     onPressed: r.imported > 0 ? _viewAndImport : null,
-                    child: Text(tr('查看并导入')),
+                    child: Text(tr('预览并导入')),
                   ),
                 ),
               ],

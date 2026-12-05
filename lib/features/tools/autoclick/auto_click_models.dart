@@ -102,12 +102,16 @@ class AutoClickConfig {
     this.intervalMs = 500,
     this.randomDelayMs = 0,
     this.repeat = 0,
+    this.showPoints = false,
   });
 
   final List<AutoClickAction> actions;
   final int intervalMs;
   final int randomDelayMs;
   final int repeat;
+
+  /// 悬浮面板「点位」开关：在屏幕上以圆圈 + 序号标出每个点击动作。
+  final bool showPoints;
 
   static AutoClickConfig defaults() => const AutoClickConfig(
         actions: <AutoClickAction>[
@@ -126,12 +130,14 @@ class AutoClickConfig {
     int? intervalMs,
     int? randomDelayMs,
     int? repeat,
+    bool? showPoints,
   }) =>
       AutoClickConfig(
         actions: actions ?? this.actions,
         intervalMs: _int(intervalMs, this.intervalMs, 50, 60000),
         randomDelayMs: _int(randomDelayMs, this.randomDelayMs, 0, 60000),
         repeat: _int(repeat, this.repeat, 0, 9999),
+        showPoints: showPoints ?? this.showPoints,
       );
 
   /// 传给原生通道；全部是 num / String，避免 Kotlin 侧再做类型转换。
@@ -140,6 +146,7 @@ class AutoClickConfig {
         'intervalMs': intervalMs,
         'randomDelayMs': randomDelayMs,
         'repeat': repeat,
+        'showPoints': showPoints,
       };
 
   factory AutoClickConfig.fromJson(Map<String, dynamic> json) {
@@ -159,6 +166,7 @@ class AutoClickConfig {
       intervalMs: _int(json['intervalMs'], 500, 50, 60000),
       randomDelayMs: _int(json['randomDelayMs'], 0, 0, 60000),
       repeat: _int(json['repeat'], 0, 0, 9999),
+      showPoints: json['showPoints'] == true,
     );
   }
 }

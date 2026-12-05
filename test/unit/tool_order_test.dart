@@ -65,6 +65,18 @@ void main() {
     expect(_ids, <String>['c', 'a', 'b']);
   });
 
+  test('旧象棋 id 在持久化顺序中映射到小游戏原位', () async {
+    ToolRegistry.resetForTest();
+    ToolRegistry.register(_tool('a'));
+    ToolRegistry.register(_tool('mini_games'));
+    ToolRegistry.register(_tool('b'));
+    await LocalStore.writeMap('tool_order', {
+      'ids': <String>['a', 'chess', 'b'],
+    });
+    await ToolRegistry.loadOrder();
+    expect(_ids, <String>['a', 'mini_games', 'b']);
+  });
+
   test('折叠状态单独持久化，不影响顺序', () async {
     await ToolRegistry.setFolded('b', true);
     expect(ToolRegistry.isFolded('b'), isTrue);
@@ -99,7 +111,7 @@ void main() {
       'id_photo',
       'crypto',
       'watermark',
-      'chess',
+      'mini_games',
       'typhoon',
       'qrcode',
       'news',
@@ -115,40 +127,41 @@ void main() {
     expect(
       ToolRegistry.foldedTools.map((tool) => tool.id).toList()..sort(),
       <String>[
-        'chess',
         'crypto',
         'id_photo',
         'measure',
+        'mini_games',
         'news',
         'qrcode',
         'typhoon',
+        'watermark',
       ],
     );
     expect(ToolRegistry.isFolded('salary'), isFalse);
-    expect(ToolRegistry.isFolded('watermark'), isFalse, reason: '水印不再默认折叠');
+    expect(ToolRegistry.isFolded('watermark'), isTrue, reason: '水印默认折叠');
     expect(ToolRegistry.isFolded('measure'), isTrue, reason: '测量工具默认折叠');
 
-    // 老用户曾保存含 watermark 的折叠名单：一次性迁移把它放出，且只迁移一次。
+    // 老用户保存的折叠名单里没有水印：一次性迁移把它收进去，且只迁移一次。
     await LocalStore.writeMap('tool_folded', {
-      'ids': <String>['watermark', 'chess'],
+      'ids': <String>['mini_games'],
     });
-    await LocalStore.remove('tool_folded_watermark_migrated');
+    await LocalStore.remove('tool_folded_watermark_refolded');
     ToolRegistry.resetForTest();
     for (final id in all) {
       ToolRegistry.register(_tool(id));
     }
     await ToolRegistry.loadFolded();
-    expect(ToolRegistry.isFolded('watermark'), isFalse, reason: '迁移后水印被放出');
-    expect(ToolRegistry.isFolded('chess'), isTrue);
+    expect(ToolRegistry.isFolded('watermark'), isTrue, reason: '迁移后水印被折叠');
+    expect(ToolRegistry.isFolded('mini_games'), isTrue);
 
-    // 迁移后用户可再次主动折叠水印，重启后保持。
-    await ToolRegistry.setFolded('watermark', true);
+    // 迁移后用户可主动放出水印，重启后保持。
+    await ToolRegistry.setFolded('watermark', false);
     ToolRegistry.resetForTest();
     for (final id in all) {
       ToolRegistry.register(_tool(id));
     }
     await ToolRegistry.loadFolded();
-    expect(ToolRegistry.isFolded('watermark'), isTrue,
+    expect(ToolRegistry.isFolded('watermark'), isFalse,
         reason: '迁移只做一次，之后的显式偏好优先');
 
     // 用户主动全部移出（存了空列表）后重启，不再套用默认。
@@ -162,18 +175,18 @@ void main() {
   });
 
   test('测量工具改动只迁移一次，之后按用户偏好', () async {
-    const all = <String>['salary', 'measure', 'chess', 'watermark'];
+    const all = <String>['salary', 'measure', 'mini_games', 'watermark'];
     ToolRegistry.resetForTest();
     for (final id in all) {
       ToolRegistry.register(_tool(id));
     }
     // 老用户的偏好里没有 measure：升级后一次性收进折叠栏。
     await LocalStore.writeMap('tool_folded', {
-      'ids': <String>['chess'],
+      'ids': <String>['mini_games'],
     });
     await ToolRegistry.loadFolded();
     expect(ToolRegistry.isFolded('measure'), isTrue);
-    expect(ToolRegistry.isFolded('chess'), isTrue);
+    expect(ToolRegistry.isFolded('mini_games'), isTrue);
 
     // 迁移后用户主动放出测量工具，重启后仍保持。
     await ToolRegistry.setFolded('measure', false);

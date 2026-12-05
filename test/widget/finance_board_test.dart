@@ -1,0 +1,204 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:toolbox/features/tools/finance/finance_board_page.dart';
+import 'package:toolbox/features/tools/finance/logic/finance_api.dart';
+import 'package:toolbox/features/tools/finance/logic/finance_models.dart';
+
+import '../support/test_env.dart';
+
+class _FakeSource extends FinanceDataSource {
+  @override
+  Future<List<FinanceQuote>> quotes(
+          List<FinanceInstrument> instruments) async =>
+      instruments
+          .map(
+            (item) => FinanceQuote(
+              code: item.secid.split('.').last,
+              name: item.name,
+              market: int.tryParse(item.secid.split('.').first) ?? 1,
+              price: 100,
+              change: 1,
+              changePercent: 1.2,
+              turnover: 2e10,
+            ),
+          )
+          .toList();
+
+  @override
+  Future<List<FinanceIndustry>> industries() async => const <FinanceIndustry>[
+        FinanceIndustry(
+          name: '电子',
+          changePercent: 2.1,
+          upCount: 80,
+          downCount: 20,
+          mainFlow: 1e8,
+          turnover: 2e10,
+        ),
+      ];
+
+  @override
+  Future<List<FinanceEtfFlow>> etfFlows() async => const <FinanceEtfFlow>[
+        FinanceEtfFlow(
+          code: '510300',
+          name: '沪深300ETF',
+          price: 4,
+          changePercent: 1,
+          mainNet: 2e8,
+        ),
+      ];
+
+  @override
+  Future<List<FinanceHistoryPoint>> history(String secid,
+          {int limit = 250, int klt = 101}) async =>
+      List<FinanceHistoryPoint>.generate(
+        30,
+        (i) => FinanceHistoryPoint(
+          date: '2026-01-${(i + 1).toString().padLeft(2, '0')}',
+          close: 100.0 + i,
+        ),
+      );
+
+  @override
+  Future<List<FinanceTrendPoint>> trends(String secid) async =>
+      const <FinanceTrendPoint>[
+        FinanceTrendPoint(time: '09:30', price: 100, average: 100),
+        FinanceTrendPoint(time: '09:31', price: 101, average: 100.5),
+      ];
+
+  @override
+  Future<FinanceBreadth> marketBreadth() async =>
+      const FinanceBreadth(up: 3000, down: 2800, flat: 120);
+
+  @override
+  Future<List<FinanceHistoryPoint>> etfFlowHistory(String secid,
+          {int limit = 60}) async =>
+      List<FinanceHistoryPoint>.generate(
+        8,
+        (i) => FinanceHistoryPoint(
+          date: '2026-01-${(i + 1).toString().padLeft(2, '0')}',
+          close: 1e8 * (i - 3),
+        ),
+      );
+
+  @override
+  Future<List<FinanceHistoryPoint>> marketTurnover(int days) async =>
+      List<FinanceHistoryPoint>.generate(
+        20,
+        (i) => FinanceHistoryPoint(
+          date: '2026-01-${(i + 1).toString().padLeft(2, '0')}',
+          close: 1.6e12,
+          amount: 1.6e12,
+        ),
+      );
+}
+
+void main() {
+  installCleanEnv();
+
+  testWidgets('金融看板四页、指数卡片与回测可展示', (tester) async {
+    tester.view.physicalSize = const Size(900, 1800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await tester.pumpWidget(MaterialApp(
+      home: FinanceBoardPage(
+        repository: FinanceRepository(source: _FakeSource()),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text('金融看板'), findsOneWidget);
+    expect(find.byKey(const ValueKey('finance-tab-index')), findsOneWidget);
+    expect(find.byKey(const ValueKey('finance-tab-market')), findsOneWidget);
+    expect(find.byKey(const ValueKey('finance-tab-indicator')), findsOneWidget);
+    expect(find.byKey(const ValueKey('finance-tab-backtest')), findsOneWidget);
+
+    // 大盘指数：上证卡片与来源标注。
+    expect(find.byKey(const ValueKey('finance-quote-sh')), findsOneWidget);
+    expect(find.textContaining('东方财富公开行情接口'), findsWidgets);
+    expect(find.textContaining('数据日期'), findsOneWidget);
+
+    // 点击指数卡片打开分时 / K 线弹层。
+    await tester.tap(find.byKey(const ValueKey('finance-quote-sh')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('finance-chart-trends')), findsOneWidget);
+    expect(find.byKey(const ValueKey('finance-chart-day')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('finance-chart-day')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('finance-chart-month')), findsOneWidget);
+    // K 线支持均线、成交量与缩放平移。
+    expect(find.text('MA5'), findsOneWidget);
+    expect(find.text('MA10'), findsOneWidget);
+    expect(find.text('MA20'), findsOneWidget);
+    expect(find.textContaining('双指缩放'), findsOneWidget);
+    await tester.tap(find.text('月K'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('finance-chart-close')));
+    await tester.pumpAndSettle();
+
+    // 切到市场行情：成交额、涨跌家数与情绪。
+    await tester.tap(find.byKey(const ValueKey('finance-tab-market')));
+    await tester.pumpAndSettle();
+    expect(find.text('市场概览'), findsOneWidget);
+    expect(find.textContaining('上涨 3000 家'), findsOneWidget);
+    expect(find.textContaining('沪深300ETF'), findsOneWidget);
+    expect(find.text('成交额历史'), findsOneWidget);
+    expect(find.text('市场风格'), findsNothing);
+    expect(find.byKey(const ValueKey('finance-breadth-chart')), findsOneWidget);
+
+    // 柱状图点选某一天后，下方读数切换到对应日期。
+    final chartRect =
+        tester.getRect(find.byKey(const ValueKey('finance-turnover-chart')));
+    await tester.tapAt(Offset(chartRect.left + 20, chartRect.top + 30));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('2026-01-01'), findsOneWidget);
+
+    // ETF 行点按后才加载资金流历史。
+    await tester.tap(find.byKey(const ValueKey('finance-etf-510300')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('finance-etf-history-chart')),
+        findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('finance-etf-history-close')));
+    await tester.pumpAndSettle();
+
+    // 切到指标测算：双指数比值分位与区间走势。
+    await tester.tap(find.byKey(const ValueKey('finance-tab-indicator')));
+    await tester.pumpAndSettle();
+    expect(find.text('历史分位'), findsOneWidget);
+    expect(find.text('100.0%'), findsOneWidget);
+    expect(find.text('自制组合'), findsOneWidget);
+    // 经典组合切换条已移除，不再展示预置组合。
+    expect(
+        find.byKey(const ValueKey('finance-preset-cy_dividend')), findsNothing);
+    expect(find.byKey(const ValueKey('finance-indicator-numerator')),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey('finance-indicator-denominator')),
+        findsOneWidget);
+
+    // 参数改动后防抖自动重算，状态提示回到「自动重算」。
+    await tester.enterText(
+        find.byKey(const ValueKey('finance-indicator-回看天数')), '200');
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(find.text('参数修改后自动重算，无需点刷新'), findsOneWidget);
+
+    // 切到策略回测：内置策略、资产权重与净值曲线。
+    await tester.tap(find.byKey(const ValueKey('finance-tab-backtest')));
+    await tester.pumpAndSettle();
+    expect(find.text('内置策略'), findsOneWidget);
+    expect(find.text('永久投资组合'), findsOneWidget);
+    expect(find.text('资产权重'), findsOneWidget);
+    expect(find.byKey(const ValueKey('finance-backtest-permanent')),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey('finance-backtest-run')), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('finance-backtest-chart')), findsOneWidget);
+
+    // 切换到股债六四策略后曲线仍在。
+    await tester
+        .tap(find.byKey(const ValueKey('finance-backtest-sixty_forty')));
+    await tester.pumpAndSettle();
+    expect(
+        find.byKey(const ValueKey('finance-backtest-chart')), findsOneWidget);
+  });
+}

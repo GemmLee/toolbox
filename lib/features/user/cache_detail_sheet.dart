@@ -239,12 +239,7 @@ class _CacheDetailSheetState extends State<_CacheDetailSheet> {
             )
           : TextButton(
               key: ValueKey<String>('cache-clean-${entry.id}'),
-              style: TextButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-                minimumSize: const Size(0, 32),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-              ),
+              style: compactActionButtonStyle(),
               onPressed: () => _cleanOne(entry),
               child: Text(tr('清理')),
             ),
