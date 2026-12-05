@@ -360,4 +360,63 @@ void main() {
     expect(result.data, hasLength(10));
     expect(result.data.first.close, -5e8);
   });
+
+  test('分时零轴以昨收为基准，缺失时退化为今开或现价减涨跌额', () {
+    FinanceQuote quote({
+      double price = 100,
+      double change = 2,
+      double prevClose = 0,
+      double openPrice = 0,
+    }) =>
+        FinanceQuote(
+          code: '000001',
+          name: '上证指数',
+          market: 1,
+          price: price,
+          change: change,
+          changePercent: 2,
+          turnover: 1e10,
+          prevClose: prevClose,
+          openPrice: openPrice,
+        );
+
+    // 昨收字段优先。
+    expect(
+      quote(prevClose: 98, openPrice: 97, price: 100, change: 1).baselinePrice,
+      98,
+    );
+    // 无昨收字段时，现价减涨跌额仍是昨收，优先于今开。
+    expect(
+      quote(prevClose: 0, openPrice: 97, price: 100, change: 2).baselinePrice,
+      98,
+    );
+    // 涨跌额也缺失时用今开替代。
+    expect(
+      quote(prevClose: 0, openPrice: 97, price: 100, change: 0).baselinePrice,
+      97,
+    );
+    // 全部缺失才用现价。
+    expect(
+      quote(prevClose: 0, openPrice: 0, price: 100, change: 0).baselinePrice,
+      100,
+    );
+  });
+
+  test('FinanceQuote JSON 往返保留昨收与今开', () {
+    const quote = FinanceQuote(
+      code: '000922',
+      name: '中证红利',
+      market: 1,
+      price: 10,
+      change: 0.2,
+      changePercent: 2,
+      turnover: 1e9,
+      prevClose: 9.8,
+      openPrice: 9.9,
+    );
+    final restored = FinanceQuote.fromJson(quote.toJson());
+    expect(restored.prevClose, 9.8);
+    expect(restored.openPrice, 9.9);
+    expect(restored.baselinePrice, 9.8);
+  });
 }

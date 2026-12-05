@@ -788,7 +788,7 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
         painter: _LinePainter(
           points: _trends.map((p) => p.price).toList(),
           average: _trends.map((p) => p.average).toList(),
-          baseline: widget.quote?.price ?? _trends.first.price,
+          baseline: widget.quote?.baselinePrice ?? _trends.first.price,
           upColor: _upColor,
           downColor: _downColor,
           gridColor:

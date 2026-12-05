@@ -125,6 +125,8 @@ class FinanceQuote {
     required this.changePercent,
     required this.turnover,
     this.updatedMs = 0,
+    this.prevClose = 0,
+    this.openPrice = 0,
   });
 
   final String code;
@@ -136,8 +138,28 @@ class FinanceQuote {
   final double turnover;
   final int updatedMs;
 
+  /// 昨收价；接口未返回时由 现价 - 涨跌额 兜底。
+  final double prevClose;
+
+  /// 今开价；昨收缺失时作为分时零轴替代。
+  final double openPrice;
+
   bool get up => changePercent > 0;
   bool get down => changePercent < 0;
+
+  /// 分时零轴：昨收优先，其次今开，再退化为现价减涨跌额 / 现价。
+  /// 传统分时图以昨收为 0 轴，红色表示高于昨收、绿色表示低于昨收。
+  double get baselinePrice {
+    if (prevClose > 0) return prevClose;
+    // 涨跌额为 0 时无法区分「真平盘」和「接口未给变化值」，
+    // 此时 price - change 会退化成现价，不足以当昨收，改用今开。
+    if (change != 0) {
+      final derived = price - change;
+      if (derived > 0) return derived;
+    }
+    if (openPrice > 0) return openPrice;
+    return price;
+  }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'code': code,
@@ -148,6 +170,8 @@ class FinanceQuote {
         'changePercent': changePercent,
         'turnover': turnover,
         'updatedMs': updatedMs,
+        'prevClose': prevClose,
+        'openPrice': openPrice,
       };
 
   factory FinanceQuote.fromJson(Map<String, dynamic> json) => FinanceQuote(
@@ -159,6 +183,8 @@ class FinanceQuote {
         changePercent: _asDouble(json['changePercent']),
         turnover: _asDouble(json['turnover']),
         updatedMs: (json['updatedMs'] as num?)?.toInt() ?? 0,
+        prevClose: _asDouble(json['prevClose']),
+        openPrice: _asDouble(json['openPrice']),
       );
 }
 

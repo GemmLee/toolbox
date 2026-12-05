@@ -183,7 +183,8 @@ class _FinanceBacktestPageState extends State<FinanceBacktestPage> {
       Map<String, double>.of(_kStrategies.first.weights);
   String _benchmark = _kStrategies.first.benchmark;
   List<_Asset> _assets = _kDefaultAssets;
-  List<_Strategy> _strategies = _kStrategies;
+  // 只存用户自定义策略；内置策略由 _kStrategies 提供，避免下拉项重复。
+  List<_Strategy> _strategies = const <_Strategy>[];
   BacktestResult? _result;
   bool _loading = true;
   String? _error;
@@ -220,9 +221,13 @@ class _FinanceBacktestPageState extends State<FinanceBacktestPage> {
       final strategyJson = await LocalStore.readMap(_strategiesKey);
       final items = strategyJson?['items'];
       if (items is List) {
+        // 过滤与内置同名的旧持久化项，防止下拉里内置策略出现两遍。
+        final builtinIds = _kStrategies.map((item) => item.id).toSet();
         final parsed = <_Strategy>[
           for (final item in items)
-            if (item is Map<String, dynamic>) _Strategy.fromJson(item),
+            if (item is Map<String, dynamic> &&
+                !builtinIds.contains(item['id']?.toString()))
+              _Strategy.fromJson(item),
         ];
         if (parsed.isNotEmpty) _strategies = parsed;
       }
@@ -371,6 +376,8 @@ class _FinanceBacktestPageState extends State<FinanceBacktestPage> {
   }
 
   Future<void> _addAsset() async {
+    // 弹窗内的下拉会抢占焦点，打开前先收起，避免关闭后焦点漂到别的权重栏。
+    FocusScope.of(context).unfocus();
     final added = await showDialog<_Asset>(
       context: context,
       builder: (_) => const _AssetPicker(),
@@ -431,18 +438,25 @@ class _FinanceBacktestPageState extends State<FinanceBacktestPage> {
       for (final asset in activeAssets) asset.secid,
       _benchmark,
     };
-    final days = _kRanges[_range] ?? 1250;
+    // 始终取完整日线存一份缓存，再按所选区间在客户端裁窗。
+    // 若把 limit 绑进缓存 key，切换区间会命中不到缓存而反复联网；
+    // 若只按 limit 取数又不裁剪，缓存里是长序列时切换区间结果不变。
+    const fetchDays = 5000;
+    final window = _kRanges[_range] ?? 1250;
     final results = await Future.wait(
-      secids.map((secid) => widget.repository.history(secid, limit: days)),
+      secids.map((secid) => widget.repository.history(secid, limit: fetchDays)),
     );
     if (!mounted) return;
 
+    List<FinanceHistoryPoint> trim(List<FinanceHistoryPoint> data) =>
+        data.length > window ? data.sublist(data.length - window) : data;
     final series = <String, List<FinanceHistoryPoint>>{};
     final benchmarkSeries = <FinanceHistoryPoint>[];
     var i = 0;
     for (final secid in secids) {
-      series[secid] = results[i].data;
-      if (secid == _benchmark) benchmarkSeries.addAll(results[i].data);
+      final points = trim(results[i].data);
+      series[secid] = points;
+      if (secid == _benchmark) benchmarkSeries.addAll(points);
       i++;
     }
     final aligned = alignCloses(series);
@@ -522,11 +536,12 @@ class _FinanceBacktestPageState extends State<FinanceBacktestPage> {
                       border: Border.all(
                         color: Theme.of(context).colorScheme.outlineVariant,
                       ),
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(12),
                     ),
                     child: DropdownButtonHideUnderline(
                       child: DropdownButton<String>(
                         key: const ValueKey('finance-backtest-strategy'),
+                        borderRadius: BorderRadius.circular(12),
                         value:
                             _allStrategies.any((item) => item.id == _strategyId)
                                 ? _strategyId
@@ -859,7 +874,6 @@ class _WeightInputState extends State<_WeightInput> {
 
   @override
   Widget build(BuildContext context) => TextField(
-        key: const ValueKey('finance-backtest-weight-input'),
         controller: _controller,
         focusNode: _focus,
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -937,6 +951,7 @@ class _AssetPickerState extends State<_AssetPicker> {
         _kAssetChoices.where((asset) => asset.type == _type).toList();
     return AlertDialog(
       title: Text(tr('添加资产')),
+      contentPadding: const EdgeInsets.fromLTRB(24, 20, 24, 16),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -947,6 +962,7 @@ class _AssetPickerState extends State<_AssetPicker> {
               value: _type,
               isDense: true,
               itemHeight: 48,
+              borderRadius: BorderRadius.circular(12),
               isExpanded: true,
               items: <DropdownMenuItem<String>>[
                 for (final type in _kAssetTypes)
@@ -964,6 +980,7 @@ class _AssetPickerState extends State<_AssetPicker> {
                 });
               },
             ),
+            const SizedBox(height: 16),
             DropdownButton<_Asset>(
               key: const ValueKey('finance-backtest-asset-choice'),
               value: _selected != null && choices.contains(_selected)
@@ -971,6 +988,7 @@ class _AssetPickerState extends State<_AssetPicker> {
                   : null,
               isDense: true,
               itemHeight: 48,
+              borderRadius: BorderRadius.circular(12),
               isExpanded: true,
               items: <DropdownMenuItem<_Asset>>[
                 for (final asset in choices)

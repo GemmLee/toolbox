@@ -203,6 +203,9 @@ class FinanceDataSource {
           changePercent: _number(parts[32]),
           turnover: _number(parts[37]) * 1e4,
           updatedMs: _tencentTime(parts[30])?.millisecondsSinceEpoch ?? 0,
+          // 腾讯快照：parts[4] 昨收、parts[5] 今开，用于分时零轴。
+          prevClose: parts.length > 4 ? _number(parts[4]) : 0,
+          openPrice: parts.length > 5 ? _number(parts[5]) : 0,
         ),
       );
     }
@@ -273,7 +276,7 @@ class FinanceDataSource {
     final response = await _get(_quotePath, <String, String>{
       'fltt': '2',
       'secids': instruments.map((i) => i.secid).join(','),
-      'fields': 'f2,f3,f4,f6,f12,f13,f14,f86',
+      'fields': 'f2,f3,f4,f6,f12,f13,f14,f17,f18,f60,f86',
     });
     final rows = _diff(_decode(response));
     final byKey = <String, FinanceInstrument>{
@@ -297,6 +300,11 @@ class FinanceDataSource {
           changePercent: _number(row['f3']),
           turnover: _number(row['f6']),
           updatedMs: _epochMs(row['f86']),
+          // f60 / f18 昨收，f17 今开；分时零轴优先昨收。
+          prevClose: _number(row['f60']) > 0
+              ? _number(row['f60'])
+              : _number(row['f18']),
+          openPrice: _number(row['f17']),
         ),
       );
     }
