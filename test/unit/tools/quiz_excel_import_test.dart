@@ -177,6 +177,34 @@ void main() {
       expect(preview.questions.first.type, QuestionType.single);
     });
 
+    test('CSV 可按列名识别题干/答案/选项，列顺序不固定', () {
+      final csv = const <String>[
+        '题目,正确答案,选项A,选项B,解析',
+        '"1 + 1 = ?",B,"A. 1","B. 2",基础加法',
+        '地球是圆的？,正确,,,常识',
+      ].join('\n');
+      final result = QuizExcelImporter.parse(
+        utf8.encode(csv),
+        fileName: '灵活表头.csv',
+      );
+      final questions = jsonDecode(result.json)['questions'] as List<dynamic>;
+      expect(result.imported, 2);
+      expect((questions[0] as Map)['answer'], <String>['B']);
+      expect((questions[0] as Map)['analysis'], '基础加法');
+      expect((questions[1] as Map)['type'], 'true_false');
+    });
+
+    test('选项写在同一格时用竖线分隔也能识别', () {
+      final questions = _questions(_xlsx(<List<String>>[
+        <String>['题干', '选项', '答案'],
+        <String>['1 + 1 = ?', 'A. 1|B. 2', 'A'],
+      ]));
+      expect(questions, hasLength(1));
+      expect((questions.first as Map)['answer'], <String>['A']);
+      final options = (questions.first as Map)['options'] as List<dynamic>;
+      expect(options, hasLength(2));
+    });
+
     test('非法字节与空表抛出明确异常', () {
       expect(
           () => QuizExcelImporter.parse(<int>[1, 2, 3], fileName: 'bad.xlsx'),

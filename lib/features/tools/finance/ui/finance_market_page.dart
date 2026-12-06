@@ -26,8 +26,9 @@ class _FinanceMarketPageState extends State<FinanceMarketPage> {
   List<FinanceQuote> _marketQuotes = const <FinanceQuote>[];
   List<FinanceHistoryPoint> _turnoverHistory = const <FinanceHistoryPoint>[];
   List<FinanceBreadthPoint> _breadthHistory = const <FinanceBreadthPoint>[];
+  String _breadthSeries = 'all';
   FinanceBreadth? _breadth;
-  bool _loading = true;
+  bool _loading = false;
   bool _stale = false;
   DateTime? _asOf;
   String? _error;
@@ -40,7 +41,10 @@ class _FinanceMarketPageState extends State<FinanceMarketPage> {
 
   Future<void> _load({bool force = false}) async {
     if (!mounted) return;
-    setState(() => _loading = true);
+    // 非交易时段仓库只读缓存，异步读盘期间也不需要显示整页 loading。
+    if (force || FinanceTradingClock.inUpdateWindow()) {
+      setState(() => _loading = true);
+    }
     final results = await Future.wait(<Future<dynamic>>[
       widget.repository.industries(force: force),
       widget.repository.etfs(force: force),
@@ -240,6 +244,7 @@ class _FinanceMarketPageState extends State<FinanceMarketPage> {
         FinanceTurnoverChart(
           key: const ValueKey('finance-turnover-chart'),
           points: history,
+          showAverage: true,
         ),
         const SizedBox(height: 4),
         SmallHint(text: tr('口径：沪市 + 深市 + 北交所成交额，按交易日统计')),
@@ -342,6 +347,36 @@ class _FinanceMarketPageState extends State<FinanceMarketPage> {
           key: const ValueKey('finance-breadth-chart'),
           points: _breadthHistory,
           height: 118,
+          series: _breadthSeries,
+        ),
+        Row(
+          children: <Widget>[
+            const Spacer(),
+            PopupMenuButton<String>(
+              key: const ValueKey('finance-breadth-series'),
+              tooltip: tr('选择展示项'),
+              icon: const Icon(Icons.tune, size: 17),
+              padding: EdgeInsets.zero,
+              constraints: compactIconConstraints,
+              onSelected: (value) => setState(() => _breadthSeries = value),
+              itemBuilder: (context) => <PopupMenuEntry<String>>[
+                for (final entry in <MapEntry<String, String>>[
+                  const MapEntry<String, String>('all', '全部'),
+                  const MapEntry<String, String>('up', '上涨'),
+                  const MapEntry<String, String>('flat', '平盘'),
+                  const MapEntry<String, String>('down', '下跌'),
+                ])
+                  PopupMenuItem<String>(
+                    value: entry.key,
+                    height: 36,
+                    child: Text(
+                      tr(entry.value),
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+              ],
+            ),
+          ],
         ),
       ],
     );

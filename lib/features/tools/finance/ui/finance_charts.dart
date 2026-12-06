@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/settings/tool_texts.dart';
+import '../../../../core/storage/local_store.dart';
 import '../../../../core/widgets/app_widgets.dart';
 import '../../../../core/widgets/mini_segmented.dart';
 import '../logic/finance_api.dart';
@@ -9,6 +10,110 @@ import '../logic/finance_models.dart';
 /// A 股口径：红涨绿跌。
 const Color _upColor = Color(0xFFD93B48);
 const Color _downColor = Color(0xFF2E9E5B);
+
+/// 图表显示的指标与 K 线样式，用户可在图表页里简单设置。
+class FinanceChartSettings {
+  const FinanceChartSettings({
+    this.maPeriods = const <int>[5, 10, 20],
+    this.showMa = true,
+    this.showMacd = true,
+    this.showKdj = false,
+    this.showMacdFs = true,
+    this.macdFast = 12,
+    this.macdSlow = 26,
+    this.macdSignal = 9,
+    this.kdjN = 9,
+    this.kdjM1 = 3,
+    this.kdjM2 = 3,
+    this.hollowUp = false,
+    this.hollowDown = false,
+    this.swapColors = false,
+  });
+
+  static const String key = 'finance_chart_display_v1';
+
+  final List<int> maPeriods;
+  final bool showMa;
+  final bool showMacd;
+  final bool showKdj;
+  final bool showMacdFs;
+  final int macdFast;
+  final int macdSlow;
+  final int macdSignal;
+  final int kdjN;
+  final int kdjM1;
+  final int kdjM2;
+  final bool hollowUp;
+  final bool hollowDown;
+  final bool swapColors;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'maPeriods': maPeriods,
+        'showMa': showMa,
+        'showMacd': showMacd,
+        'showKdj': showKdj,
+        'showMacdFs': showMacdFs,
+        'macdFast': macdFast,
+        'macdSlow': macdSlow,
+        'macdSignal': macdSignal,
+        'kdjN': kdjN,
+        'kdjM1': kdjM1,
+        'kdjM2': kdjM2,
+        'hollowUp': hollowUp,
+        'hollowDown': hollowDown,
+        'swapColors': swapColors,
+      };
+
+  static int _int(dynamic value, int fallback) =>
+      (value is num ? value.toInt() : int.tryParse(value?.toString() ?? '')) ??
+      fallback;
+
+  static List<int> _periods(dynamic value) {
+    if (value is! List || value.length < 3) return const <int>[5, 10, 20];
+    return <int>[
+      for (final item in value.take(3)) _int(item, 5).clamp(2, 250),
+    ];
+  }
+
+  factory FinanceChartSettings.fromJson(Map<String, dynamic> json) =>
+      FinanceChartSettings(
+        maPeriods: _periods(json['maPeriods']),
+        showMa: json['showMa'] != false,
+        showMacd: json['showMacd'] != false,
+        showKdj: json['showKdj'] == true,
+        showMacdFs: json['showMacdFs'] != false,
+        macdFast: _int(json['macdFast'], 12).clamp(2, 100),
+        macdSlow: _int(json['macdSlow'], 26).clamp(3, 200),
+        macdSignal: _int(json['macdSignal'], 9).clamp(2, 100),
+        kdjN: _int(json['kdjN'], 9).clamp(2, 100),
+        kdjM1: _int(json['kdjM1'], 3).clamp(1, 100),
+        kdjM2: _int(json['kdjM2'], 3).clamp(1, 100),
+        hollowUp: json['hollowUp'] == true,
+        hollowDown: json['hollowDown'] == true,
+        swapColors: json['swapColors'] == true,
+      );
+
+  static Future<FinanceChartSettings> load() async {
+    try {
+      final json = await LocalStore.readMap(key);
+      if (json != null) return FinanceChartSettings.fromJson(json);
+    } catch (_) {
+      // 偏好损坏时用默认值。
+    }
+    return const FinanceChartSettings();
+  }
+
+  Future<void> save() async {
+    try {
+      await LocalStore.writeMap(key, toJson());
+    } catch (_) {
+      // 保存失败不影响本次展示。
+    }
+  }
+
+  Color get upColor => swapColors ? _downColor : _upColor;
+  Color get downColor => swapColors ? _upColor : _downColor;
+}
 
 /// K 线横轴只保留月日，省去年份。
 String _shortDate(String date) => date.length >= 10 ? date.substring(5) : date;
@@ -103,6 +208,7 @@ class FinanceTurnoverChart extends StatefulWidget {
     this.divisor = 1e8,
     this.unit = '亿',
     this.accentColor,
+    this.showAverage = false,
   });
 
   final List<FinanceHistoryPoint> points;
@@ -110,6 +216,7 @@ class FinanceTurnoverChart extends StatefulWidget {
   final double divisor;
   final String unit;
   final Color? accentColor;
+  final bool showAverage;
 
   @override
   State<FinanceTurnoverChart> createState() => _FinanceTurnoverChartState();
@@ -162,6 +269,7 @@ class _FinanceTurnoverChartState extends State<FinanceTurnoverChart> {
                 labelColor: theme.colorScheme.onSurfaceVariant,
                 divisor: widget.divisor,
                 unit: widget.unit,
+                showAverage: widget.showAverage,
               ),
             ),
           ),
@@ -193,6 +301,7 @@ class _TurnoverPainter extends CustomPainter {
     required this.labelColor,
     required this.divisor,
     required this.unit,
+    required this.showAverage,
   });
 
   final List<FinanceHistoryPoint> points;
@@ -203,6 +312,7 @@ class _TurnoverPainter extends CustomPainter {
   final Color labelColor;
   final double divisor;
   final String unit;
+  final bool showAverage;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -239,6 +349,19 @@ class _TurnoverPainter extends CustomPainter {
         labelColor,
         9,
       );
+    }
+    if (showAverage) {
+      final average =
+          points.map((p) => p.close).reduce((a, b) => a + b) / points.length;
+      final averageY =
+          top + chartH - ((average - base) / span).clamp(0.0, 1.0) * chartH;
+      _dashedLine(
+        canvas,
+        Offset(left, averageY),
+        Offset(left + chartW, averageY),
+        accentColor.withOpacity(0.75),
+      );
+      _text(canvas, Offset(left + 2, averageY - 11), tr('均值'), accentColor, 9);
     }
     for (var i = 0; i < points.length; i++) {
       final isSelected = selected == i;
@@ -277,7 +400,9 @@ class _TurnoverPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_TurnoverPainter oldDelegate) =>
-      oldDelegate.points != points || oldDelegate.selected != selected;
+      oldDelegate.points != points ||
+      oldDelegate.selected != selected ||
+      oldDelegate.showAverage != showAverage;
 }
 
 /// 涨跌家数历史折线图：红涨 / 灰平 / 绿跌三条线，点按某日显示当天家数。
@@ -286,10 +411,12 @@ class FinanceBreadthLineChart extends StatefulWidget {
     super.key,
     required this.points,
     this.height = 118,
+    this.series = 'all',
   });
 
   final List<FinanceBreadthPoint> points;
   final double height;
+  final String series;
 
   @override
   State<FinanceBreadthLineChart> createState() =>
@@ -337,6 +464,7 @@ class _FinanceBreadthLineChartState extends State<FinanceBreadthLineChart> {
                 gridColor: theme.colorScheme.outlineVariant.withOpacity(0.45),
                 labelColor: theme.colorScheme.onSurfaceVariant,
                 crossColor: theme.colorScheme.onSurface.withOpacity(0.55),
+                series: widget.series,
               ),
             ),
           ),
@@ -371,6 +499,7 @@ class _BreadthLinePainter extends CustomPainter {
     required this.gridColor,
     required this.labelColor,
     required this.crossColor,
+    required this.series,
   });
 
   final List<FinanceBreadthPoint> points;
@@ -381,6 +510,7 @@ class _BreadthLinePainter extends CustomPainter {
   final Color gridColor;
   final Color labelColor;
   final Color crossColor;
+  final String series;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -395,13 +525,14 @@ class _BreadthLinePainter extends CustomPainter {
     final w = size.width - left - right;
     final h = size.height - top - bottom;
     if (w <= 0 || h <= 0) return;
-    final max = points
-        .map((p) => p.up > p.down
-            ? p.up
-            : p.down > p.flat
-                ? p.down
-                : p.flat)
-        .reduce((a, b) => a > b ? a : b);
+    final max = points.map((p) {
+      final values = <int>[
+        if (series == 'all' || series == 'up') p.up,
+        if (series == 'all' || series == 'flat') p.flat,
+        if (series == 'all' || series == 'down') p.down,
+      ];
+      return values.isEmpty ? 1 : values.reduce((a, b) => a > b ? a : b);
+    }).reduce((a, b) => a > b ? a : b);
     final topValue = max <= 0 ? 1 : max * 1.05;
     double x(int i) =>
         left + (points.length == 1 ? w / 2 : i / (points.length - 1) * w);
@@ -437,9 +568,15 @@ class _BreadthLinePainter extends CustomPainter {
       );
     }
 
-    line(points.map((p) => p.up).toList(), upColor);
-    line(points.map((p) => p.flat).toList(), flatColor);
-    line(points.map((p) => p.down).toList(), downColor);
+    if (series == 'all' || series == 'up') {
+      line(points.map((p) => p.up).toList(), upColor);
+    }
+    if (series == 'all' || series == 'flat') {
+      line(points.map((p) => p.flat).toList(), flatColor);
+    }
+    if (series == 'all' || series == 'down') {
+      line(points.map((p) => p.down).toList(), downColor);
+    }
     if (selected != null && selected! < points.length) {
       final point = points[selected!];
       final cx = x(selected!);
@@ -450,11 +587,14 @@ class _BreadthLinePainter extends CustomPainter {
           ..color = crossColor
           ..strokeWidth = 0.8,
       );
-      for (final pair in <List<dynamic>>[
-        <dynamic>[point.up, upColor],
-        <dynamic>[point.flat, flatColor],
-        <dynamic>[point.down, downColor],
-      ]) {
+      final pairs = <List<dynamic>>[
+        if (series == 'all' || series == 'up') <dynamic>[point.up, upColor],
+        if (series == 'all' || series == 'flat')
+          <dynamic>[point.flat, flatColor],
+        if (series == 'all' || series == 'down')
+          <dynamic>[point.down, downColor],
+      ];
+      for (final pair in pairs) {
         canvas.drawCircle(
           Offset(cx, y(pair[0] as int)),
           3.0,
@@ -476,7 +616,7 @@ class _BreadthLinePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_BreadthLinePainter old) =>
-      old.points != points || old.selected != selected;
+      old.points != points || old.selected != selected || old.series != series;
 }
 
 /// 指数图表页面：分时 / 日K / 周K / 月K 四选一。
@@ -633,6 +773,9 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
   late String _mode;
   List<FinanceTrendPoint> _trends = const <FinanceTrendPoint>[];
   List<FinanceHistoryPoint> _history = const <FinanceHistoryPoint>[];
+  FinanceChartSettings _settings = const FinanceChartSettings();
+  double? _visibleHigh;
+  double? _visibleLow;
   bool _loading = true;
   bool _stale = false;
   DateTime? _asOf;
@@ -642,6 +785,22 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
     super.initState();
     _mode = widget.initialMode;
     _load();
+    _loadSettings();
+  }
+
+  Future<void> _loadSettings() async {
+    final settings = await FinanceChartSettings.load();
+    if (mounted) setState(() => _settings = settings);
+  }
+
+  Future<void> _openSettings() async {
+    final settings = await showDialog<FinanceChartSettings>(
+      context: context,
+      builder: (context) => _ChartSettingsDialog(initial: _settings),
+    );
+    if (settings == null || !mounted) return;
+    setState(() => _settings = settings);
+    await settings.save();
   }
 
   Future<void> _load({bool force = false}) async {
@@ -723,10 +882,19 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
             padding: EdgeInsets.zero,
             onPressed: () => _load(force: true),
           ),
+          IconButton(
+            key: const ValueKey('finance-chart-settings'),
+            tooltip: tr('指标与样式'),
+            icon: const Icon(Icons.tune, size: 19),
+            visualDensity: VisualDensity.compact,
+            constraints: compactIconConstraints,
+            padding: EdgeInsets.zero,
+            onPressed: _openSettings,
+          ),
         ],
       ),
       body: SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -753,7 +921,8 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
               const SizedBox(height: 8),
               FinanceDataStamp(asOf: _asOf, stale: _stale),
               if (_loading)
-                const Expanded(
+                const SizedBox(
+                  height: 240,
                   child: Center(child: CircularProgressIndicator()),
                 )
               else if (_mode == 'trends')
@@ -776,57 +945,196 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
 
   Widget _trendChart() {
     if (_trends.isEmpty) {
-      return Expanded(
-        child: Center(
-          child: SmallHint(text: tr('该标的暂无分时数据，可切换日K')),
-        ),
+      return SizedBox(
+        height: 200,
+        child: Center(child: SmallHint(text: tr('该标的暂无分时数据，可切换日K'))),
       );
     }
-    return Expanded(
-      child: CustomPaint(
-        size: Size.infinite,
-        painter: _LinePainter(
-          points: _trends.map((p) => p.price).toList(),
-          average: _trends.map((p) => p.average).toList(),
-          baseline: widget.quote?.baselinePrice ?? _trends.first.price,
-          upColor: _upColor,
-          downColor: _downColor,
-          gridColor:
-              Theme.of(context).colorScheme.outlineVariant.withOpacity(0.45),
-          labelColor: Theme.of(context).colorScheme.onSurfaceVariant,
-          firstLabel:
-              _trends.first.time.substring(_trends.first.time.length - 5),
-          lastLabel: _trends.last.time.substring(_trends.last.time.length - 5),
+    final prices = _trends.map((p) => p.price).toList(growable: false);
+    var high = prices.first;
+    var low = prices.first;
+    for (final value in prices) {
+      if (value > high) high = value;
+      if (value < low) low = value;
+    }
+    final theme = Theme.of(context);
+    final macdFs = macd(
+      prices,
+      fast: _settings.macdFast,
+      slow: _settings.macdSlow,
+      signal: _settings.macdSignal,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        _rangeRow(high, low),
+        SizedBox(
+          height: 250,
+          child: CustomPaint(
+            size: Size.infinite,
+            painter: _LinePainter(
+              points: prices,
+              average: _trends.map((p) => p.average).toList(),
+              volumes: _trends.map((p) => p.volume).toList(),
+              baseline: widget.quote?.baselinePrice ?? prices.first,
+              upColor: _settings.upColor,
+              downColor: _settings.downColor,
+              gridColor: theme.colorScheme.outlineVariant.withOpacity(0.45),
+              labelColor: theme.colorScheme.onSurfaceVariant,
+              firstLabel: _lastFive(_trends.first.time),
+              lastLabel: _lastFive(_trends.last.time),
+            ),
+          ),
         ),
-      ),
+        if (_settings.showMacdFs) ...<Widget>[
+          const SizedBox(height: 4),
+          _macdPane(macdFs, tr('MACDFS')),
+        ],
+      ],
     );
   }
 
   Widget _candleChart() {
     if (_history.isEmpty) {
-      return Expanded(
+      return SizedBox(
+        height: 200,
         child: Center(child: SmallHint(text: tr('暂无历史数据'))),
       );
     }
-    return Expanded(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
+    final closes = _history.map((p) => p.close).toList(growable: false);
+    final maColors = <Color>[
+      const Color(0xFFF5B400),
+      const Color(0xFF3D8BFD),
+      const Color(0xFFB06BE8),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        _rangeRow(_visibleHigh, _visibleLow),
+        if (_settings.showMa)
           Row(
             children: <Widget>[
-              _maLegend(tr('MA5'), const Color(0xFFF5B400)),
-              const SizedBox(width: 10),
-              _maLegend(tr('MA10'), const Color(0xFF3D8BFD)),
-              const SizedBox(width: 10),
-              _maLegend(tr('MA20'), const Color(0xFFB06BE8)),
+              for (var i = 0; i < _settings.maPeriods.length; i++) ...<Widget>[
+                _maLegend(
+                  'MA${_settings.maPeriods[i]}',
+                  maColors[i % maColors.length],
+                ),
+                const SizedBox(width: 10),
+              ],
             ],
           ),
-          const SizedBox(height: 2),
-          Expanded(child: FinanceCandleChart(points: _history)),
+        const SizedBox(height: 2),
+        SizedBox(
+          height: 250,
+          child: FinanceCandleChart(
+            points: _history,
+            settings: _settings,
+            onRangeChanged: (high, low) {
+              if (!mounted) return;
+              setState(() {
+                _visibleHigh = high;
+                _visibleLow = low;
+              });
+            },
+          ),
+        ),
+        if (_settings.showMacd) ...<Widget>[
+          const SizedBox(height: 4),
+          _macdPane(
+            macd(
+              closes,
+              fast: _settings.macdFast,
+              slow: _settings.macdSlow,
+              signal: _settings.macdSignal,
+            ),
+            'MACD',
+          ),
         ],
-      ),
+        if (_settings.showKdj) ...<Widget>[
+          const SizedBox(height: 4),
+          _kdjPane(
+            kdj(
+              _history,
+              n: _settings.kdjN,
+              m1: _settings.kdjM1,
+              m2: _settings.kdjM2,
+            ),
+          ),
+        ],
+      ],
     );
   }
+
+  Widget _rangeRow(double? high, double? low) => Padding(
+        padding: const EdgeInsets.only(bottom: 4, left: 8),
+        child: Text(
+          '${tr('高')} ${high == null ? '--' : high.toStringAsFixed(2)}   '
+          '${tr('低')} ${low == null ? '--' : low.toStringAsFixed(2)}',
+          style: TextStyle(
+            fontSize: 11.5,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+      );
+
+  Widget _macdPane(List<MacdPoint> values, String label) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(label,
+              style: TextStyle(
+                  fontSize: 10,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant)),
+          SizedBox(
+            height: 70,
+            child: CustomPaint(
+              size: Size.infinite,
+              painter: _MacdPainter(
+                values: values,
+                label: label,
+                upColor: _settings.upColor,
+                downColor: _settings.downColor,
+                difColor: const Color(0xFFF5B400),
+                deaColor: const Color(0xFF3D8BFD),
+                gridColor: Theme.of(context)
+                    .colorScheme
+                    .outlineVariant
+                    .withOpacity(0.45),
+                labelColor: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ],
+      );
+
+  Widget _kdjPane(List<KdjPoint> values) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text('KDJ',
+              style: TextStyle(
+                  fontSize: 10,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant)),
+          SizedBox(
+            height: 70,
+            child: CustomPaint(
+              size: Size.infinite,
+              painter: _KdjPainter(
+                values: values,
+                kColor: const Color(0xFFF5B400),
+                dColor: const Color(0xFF3D8BFD),
+                jColor: const Color(0xFFB06BE8),
+                gridColor: Theme.of(context)
+                    .colorScheme
+                    .outlineVariant
+                    .withOpacity(0.45),
+                labelColor: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ],
+      );
+
+  static String _lastFive(String value) =>
+      value.length > 5 ? value.substring(value.length - 5) : value;
 
   Widget _maLegend(String label, Color color) => Row(
         children: <Widget>[
@@ -843,10 +1151,14 @@ class FinanceCandleChart extends StatefulWidget {
     super.key,
     required this.points,
     this.showVolume = true,
+    this.settings = const FinanceChartSettings(),
+    this.onRangeChanged,
   });
 
   final List<FinanceHistoryPoint> points;
   final bool showVolume;
+  final FinanceChartSettings settings;
+  final void Function(double high, double low)? onRangeChanged;
 
   @override
   State<FinanceCandleChart> createState() => _FinanceCandleChartState();
@@ -858,7 +1170,8 @@ class _FinanceCandleChartState extends State<FinanceCandleChart> {
   int? _selected;
   int _visible = 60;
   int _end = 0; // 可见窗口右端（不含）；0 表示最新一根
-  bool _scaling = false; // 双指缩放中，冻结单指平移
+  bool _scaling = false; // 缩放中，冻结横滑；拖动模式则由手掌按钮切换
+  bool _dragMode = false;
   int _scaleStartVisible = 60;
 
   int get _length => widget.points.length;
@@ -868,6 +1181,24 @@ class _FinanceCandleChartState extends State<FinanceCandleChart> {
   List<FinanceHistoryPoint> get _window {
     if (_length == 0) return const <FinanceHistoryPoint>[];
     return widget.points.sublist(_start, _effectiveEnd);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _reportRange());
+  }
+
+  void _reportRange() {
+    final window = _window;
+    if (window.isEmpty || widget.onRangeChanged == null) return;
+    var high = window.first.high;
+    var low = window.first.low;
+    for (final point in window) {
+      if (point.high > high) high = point.high;
+      if (point.low < low) low = point.low;
+    }
+    widget.onRangeChanged!(high, low);
   }
 
   void _selectFromDx(double dx, double width) {
@@ -894,6 +1225,7 @@ class _FinanceCandleChartState extends State<FinanceCandleChart> {
       _visible = _clampVisible((_visible * factor).round());
       if (_end > 0 && _end < _visible) _end = _visible;
     });
+    _reportRange();
   }
 
   void _onScaleStart(ScaleStartDetails _) {
@@ -928,6 +1260,7 @@ class _FinanceCandleChartState extends State<FinanceCandleChart> {
       _end = (_effectiveEnd - shift)
           .clamp(_visible < _length ? _visible : 1, _length);
     });
+    _reportRange();
   }
 
   @override
@@ -942,9 +1275,10 @@ class _FinanceCandleChartState extends State<FinanceCandleChart> {
 
     // 均线基于全序列计算再取当前窗口，避免缩放时 MA 抖动。
     final closes = widget.points.map((p) => p.close).toList(growable: false);
-    final ma5 = movingAverage(closes, 5);
-    final ma10 = movingAverage(closes, 10);
-    final ma20 = movingAverage(closes, 20);
+    final periods = widget.settings.maPeriods;
+    final mas = <List<double?>>[
+      for (final period in periods) movingAverage(closes, period),
+    ];
     List<double?> slice(List<double?> source) => window.isEmpty
         ? const <double?>[]
         : source.sublist(_start, _effectiveEnd);
@@ -957,6 +1291,20 @@ class _FinanceCandleChartState extends State<FinanceCandleChart> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
+              IconButton(
+                key: const ValueKey('finance-kline-drag-toggle'),
+                tooltip: _dragMode ? tr('退出拖动') : tr('拖动模式'),
+                icon: Icon(
+                  Icons.pan_tool_alt,
+                  size: 17,
+                  color:
+                      _dragMode ? Theme.of(context).colorScheme.primary : null,
+                ),
+                visualDensity: VisualDensity.compact,
+                constraints: compactIconConstraints,
+                padding: EdgeInsets.zero,
+                onPressed: () => setState(() => _dragMode = !_dragMode),
+              ),
               IconButton(
                 key: const ValueKey('finance-kline-zoom-out'),
                 tooltip: tr('缩小'),
@@ -984,11 +1332,12 @@ class _FinanceCandleChartState extends State<FinanceCandleChart> {
               final width = constraints.maxWidth;
               return GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onScaleStart: _onScaleStart,
-                onScaleUpdate: _onScale,
-                onScaleEnd: _onScaleEnd,
-                onHorizontalDragUpdate: (details) =>
-                    _pan(details.delta.dx, width),
+                onScaleStart: _dragMode ? null : _onScaleStart,
+                onScaleUpdate: _dragMode ? null : _onScale,
+                onScaleEnd: _dragMode ? null : _onScaleEnd,
+                onHorizontalDragUpdate: _dragMode
+                    ? (details) => _pan(details.delta.dx, width)
+                    : null,
                 onTapDown: (details) =>
                     _selectFromDx(details.localPosition.dx, width),
                 onLongPressMoveUpdate: (details) =>
@@ -998,15 +1347,20 @@ class _FinanceCandleChartState extends State<FinanceCandleChart> {
                   painter: _CandlePainter(
                     points: window,
                     selected: selected == null ? null : selected - _start,
-                    ma5: slice(ma5),
-                    ma10: slice(ma10),
-                    ma20: slice(ma20),
+                    maLines: <List<double?>>[
+                      for (final line in mas) slice(line),
+                    ],
                     showVolume: widget.showVolume,
-                    upColor: const Color(0xFFD93B48),
-                    downColor: const Color(0xFF2E9E5B),
-                    ma5Color: const Color(0xFFF5B400),
-                    ma10Color: const Color(0xFF3D8BFD),
-                    ma20Color: const Color(0xFFB06BE8),
+                    showMa: widget.settings.showMa,
+                    hollowUp: widget.settings.hollowUp,
+                    hollowDown: widget.settings.hollowDown,
+                    upColor: widget.settings.upColor,
+                    downColor: widget.settings.downColor,
+                    maColors: const <Color>[
+                      Color(0xFFF5B400),
+                      Color(0xFF3D8BFD),
+                      Color(0xFFB06BE8),
+                    ],
                     gridColor:
                         theme.colorScheme.outlineVariant.withOpacity(0.45),
                     labelColor: theme.colorScheme.onSurfaceVariant,
@@ -1038,6 +1392,7 @@ class _LinePainter extends CustomPainter {
   _LinePainter({
     required this.points,
     required this.average,
+    required this.volumes,
     required this.baseline,
     required this.upColor,
     required this.downColor,
@@ -1049,6 +1404,7 @@ class _LinePainter extends CustomPainter {
 
   final List<double> points;
   final List<double> average;
+  final List<double> volumes;
   final double baseline;
   final Color upColor;
   final Color downColor;
@@ -1066,6 +1422,8 @@ class _LinePainter extends CustomPainter {
     final w = size.width - left - right;
     final h = size.height - top - bottom;
     if (w <= 0 || h <= 0) return;
+    final volH = h * 0.18;
+    final priceH = h - volH - 6;
     final all = <double>[...points, ...average, baseline];
     var min = all.reduce((a, b) => a < b ? a : b);
     var max = all.reduce((a, b) => a > b ? a : b);
@@ -1075,7 +1433,7 @@ class _LinePainter extends CustomPainter {
     double x(int i) =>
         left + (points.length == 1 ? w / 2 : i / (points.length - 1) * w);
     double y(double v) =>
-        top + h - ((v - min) / (max - min)).clamp(0.0, 1.0) * h;
+        top + priceH - ((v - min) / (max - min)).clamp(0.0, 1.0) * priceH;
 
     for (var i = 0; i <= 3; i++) {
       final value = min + (max - min) * i / 3;
@@ -1097,6 +1455,33 @@ class _LinePainter extends CustomPainter {
           ..isAntiAlias = true,
       );
     }
+    // 分时成交量副图：分钟成交量来自 trends2 的第 6 个字段。
+    var maxVol = 0.0;
+    for (final volume in volumes) {
+      if (volume > maxVol) maxVol = volume;
+    }
+    if (maxVol > 0) {
+      final volTop = top + priceH + 6;
+      final slot = w / points.length;
+      final body = slot.clamp(1.0, 5.0);
+      for (var i = 0; i < points.length; i++) {
+        final volume = i < volumes.length ? volumes[i] : 0;
+        final barH = (volume / maxVol * volH).clamp(0.0, volH);
+        canvas.drawRect(
+          Rect.fromLTWH(
+            x(i) - body / 2,
+            volTop + volH - barH,
+            body,
+            barH,
+          ),
+          Paint()
+            ..color =
+                (points[i] >= baseline ? upColor : downColor).withOpacity(0.45),
+        );
+      }
+      _text(canvas, Offset(left + 2, volTop + 1), tr('成交量'), labelColor, 8);
+    }
+
     _drawPath(canvas, x, y, average, gridColor, 1.0);
     // 分时线以昨收（0 轴）为界：上方红、下方绿。
     _drawBaselineSplit(canvas, x, y, points);
@@ -1182,22 +1567,192 @@ class _LinePainter extends CustomPainter {
   bool shouldRepaint(_LinePainter old) =>
       old.points != points ||
       old.average != average ||
+      old.volumes != volumes ||
       old.baseline != baseline;
+}
+
+class _MacdPainter extends CustomPainter {
+  _MacdPainter({
+    required this.values,
+    required this.label,
+    required this.upColor,
+    required this.downColor,
+    required this.difColor,
+    required this.deaColor,
+    required this.gridColor,
+    required this.labelColor,
+  });
+
+  final List<MacdPoint> values;
+  final String label;
+  final Color upColor;
+  final Color downColor;
+  final Color difColor;
+  final Color deaColor;
+  final Color gridColor;
+  final Color labelColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const left = 8.0;
+    const right = 52.0;
+    const top = 12.0;
+    const bottom = 14.0;
+    final w = size.width - left - right;
+    final h = size.height - top - bottom;
+    if (values.isEmpty || w <= 0 || h <= 0) return;
+    var maxAbs = 0.0;
+    for (final point in values) {
+      for (final value in <double>[
+        point.dif.abs(),
+        point.dea.abs(),
+        point.histogram.abs() / 2,
+      ]) {
+        if (value > maxAbs) maxAbs = value;
+      }
+    }
+    if (maxAbs <= 0) maxAbs = 1;
+    final zeroY = top + h / 2;
+    double y(double value) =>
+        zeroY - (value / maxAbs).clamp(-1.0, 1.0) * (h / 2);
+    final slot = w / values.length;
+    final body = slot.clamp(1.0, 6.0);
+
+    for (final offset in <double>[top, zeroY, top + h]) {
+      canvas.drawLine(
+        Offset(left, offset),
+        Offset(left + w, offset),
+        Paint()..color = gridColor,
+      );
+    }
+    _text(canvas, const Offset(10, 0), label, labelColor, 9);
+
+    for (var i = 0; i < values.length; i++) {
+      final value = values[i].histogram / 2;
+      final base = zeroY;
+      final target = y(value);
+      canvas.drawRect(
+        Rect.fromLTWH(
+          left + i * slot + (slot - body) / 2,
+          target < base ? target : base,
+          body,
+          (target - base).abs().clamp(0.6, h),
+        ),
+        Paint()..color = value >= 0 ? upColor : downColor,
+      );
+    }
+    void line(double Function(MacdPoint) read, Color color) {
+      final path = Path();
+      for (var i = 0; i < values.length; i++) {
+        final offset = Offset(left + i * slot + slot / 2, y(read(values[i])));
+        if (i == 0) {
+          path.moveTo(offset.dx, offset.dy);
+        } else {
+          path.lineTo(offset.dx, offset.dy);
+        }
+      }
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = color
+          ..strokeWidth = 1
+          ..style = PaintingStyle.stroke,
+      );
+    }
+
+    line((point) => point.dif, difColor);
+    line((point) => point.dea, deaColor);
+    _text(canvas, Offset(left + w + 5, y(values.last.dif) - 6),
+        values.last.dif.toStringAsFixed(2), difColor, 9);
+    _text(canvas, Offset(left + w + 5, y(values.last.dea) - 6),
+        values.last.dea.toStringAsFixed(2), deaColor, 9);
+  }
+
+  @override
+  bool shouldRepaint(_MacdPainter old) => old.values != values;
+}
+
+class _KdjPainter extends CustomPainter {
+  _KdjPainter({
+    required this.values,
+    required this.kColor,
+    required this.dColor,
+    required this.jColor,
+    required this.gridColor,
+    required this.labelColor,
+  });
+
+  final List<KdjPoint> values;
+  final Color kColor;
+  final Color dColor;
+  final Color jColor;
+  final Color gridColor;
+  final Color labelColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const left = 8.0;
+    const right = 52.0;
+    const top = 12.0;
+    const bottom = 14.0;
+    final w = size.width - left - right;
+    final h = size.height - top - bottom;
+    if (values.isEmpty || w <= 0 || h <= 0) return;
+    double y(double value) => top + h - (value.clamp(0.0, 100.0) / 100) * h;
+    for (final value in <double>[0, 50, 100]) {
+      canvas.drawLine(
+        Offset(left, y(value)),
+        Offset(left + w, y(value)),
+        Paint()..color = gridColor,
+      );
+    }
+    _text(canvas, const Offset(10, 0), 'KDJ', labelColor, 9);
+    final slot = w / values.length;
+    void line(double Function(KdjPoint) read, Color color) {
+      final path = Path();
+      for (var i = 0; i < values.length; i++) {
+        final offset = Offset(left + i * slot + slot / 2, y(read(values[i])));
+        if (i == 0) {
+          path.moveTo(offset.dx, offset.dy);
+        } else {
+          path.lineTo(offset.dx, offset.dy);
+        }
+      }
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = color
+          ..strokeWidth = 1
+          ..style = PaintingStyle.stroke,
+      );
+    }
+
+    line((point) => point.k, kColor);
+    line((point) => point.d, dColor);
+    line((point) => point.j, jColor);
+    final last = values.last;
+    _text(canvas, Offset(left + w + 5, y(last.k) - 6),
+        last.k.toStringAsFixed(1), kColor, 9);
+    _text(canvas, Offset(left + w + 5, y(last.d) - 6),
+        last.d.toStringAsFixed(1), dColor, 9);
+  }
+
+  @override
+  bool shouldRepaint(_KdjPainter old) => old.values != values;
 }
 
 class _CandlePainter extends CustomPainter {
   _CandlePainter({
     required this.points,
     required this.selected,
-    required this.ma5,
-    required this.ma10,
-    required this.ma20,
+    required this.maLines,
     required this.showVolume,
+    required this.showMa,
+    required this.hollowUp,
+    required this.hollowDown,
     required this.upColor,
     required this.downColor,
-    required this.ma5Color,
-    required this.ma10Color,
-    required this.ma20Color,
+    required this.maColors,
     required this.gridColor,
     required this.labelColor,
     required this.crossColor,
@@ -1205,15 +1760,14 @@ class _CandlePainter extends CustomPainter {
 
   final List<FinanceHistoryPoint> points;
   final int? selected;
-  final List<double?> ma5;
-  final List<double?> ma10;
-  final List<double?> ma20;
+  final List<List<double?>> maLines;
   final bool showVolume;
+  final bool showMa;
+  final bool hollowUp;
+  final bool hollowDown;
   final Color upColor;
   final Color downColor;
-  final Color ma5Color;
-  final Color ma10Color;
-  final Color ma20Color;
+  final List<Color> maColors;
   final Color gridColor;
   final Color labelColor;
   final Color crossColor;
@@ -1238,9 +1792,7 @@ class _CandlePainter extends CustomPainter {
     var min = points.map((p) => p.low).reduce((a, b) => a < b ? a : b);
     var max = points.map((p) => p.high).reduce((a, b) => a > b ? a : b);
     final maValues = <double>[
-      ...ma5.whereType<double>(),
-      ...ma10.whereType<double>(),
-      ...ma20.whereType<double>(),
+      for (final line in maLines) ...line.whereType<double>(),
     ];
     if (maValues.isNotEmpty) {
       min = maValues.reduce((a, b) => a < b ? a : b) < min
@@ -1284,11 +1836,24 @@ class _CandlePainter extends CustomPainter {
       );
       final topY = y(point.open > point.close ? point.open : point.close);
       final bottomY = y(point.open > point.close ? point.close : point.open);
-      canvas.drawRect(
-        Rect.fromLTWH(
-            cx - body / 2, topY, body, (bottomY - topY).clamp(1.0, priceH)),
-        paint,
+      final rect = Rect.fromLTWH(
+        cx - body / 2,
+        topY,
+        body,
+        (bottomY - topY).clamp(1.0, priceH),
       );
+      final hollow = rising ? hollowUp : hollowDown;
+      if (hollow) {
+        canvas.drawRect(
+          rect,
+          Paint()
+            ..color = color
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.1,
+        );
+      } else {
+        canvas.drawRect(rect, paint);
+      }
     }
 
     // 均线
@@ -1318,9 +1883,11 @@ class _CandlePainter extends CustomPainter {
       }
     }
 
-    drawMa(ma5, ma5Color);
-    drawMa(ma10, ma10Color);
-    drawMa(ma20, ma20Color);
+    if (showMa) {
+      for (var i = 0; i < maLines.length; i++) {
+        drawMa(maLines[i], maColors[i % maColors.length]);
+      }
+    }
 
     // 成交量副图
     if (showVolume) {
@@ -1393,10 +1960,237 @@ class _CandlePainter extends CustomPainter {
   bool shouldRepaint(_CandlePainter old) =>
       old.points != points ||
       old.selected != selected ||
-      old.ma5 != ma5 ||
-      old.ma10 != ma10 ||
-      old.ma20 != ma20 ||
-      old.showVolume != showVolume;
+      old.maLines != maLines ||
+      old.showVolume != showVolume ||
+      old.showMa != showMa ||
+      old.hollowUp != hollowUp ||
+      old.hollowDown != hollowDown ||
+      old.upColor != upColor ||
+      old.downColor != downColor;
+}
+
+class _ChartSettingsDialog extends StatefulWidget {
+  const _ChartSettingsDialog({required this.initial});
+
+  final FinanceChartSettings initial;
+
+  @override
+  State<_ChartSettingsDialog> createState() => _ChartSettingsDialogState();
+}
+
+class _ChartSettingsDialogState extends State<_ChartSettingsDialog> {
+  late final List<TextEditingController> _ma = <TextEditingController>[
+    for (final period in widget.initial.maPeriods)
+      TextEditingController(text: '$period'),
+  ];
+  late final TextEditingController _fast =
+      TextEditingController(text: '${widget.initial.macdFast}');
+  late final TextEditingController _slow =
+      TextEditingController(text: '${widget.initial.macdSlow}');
+  late final TextEditingController _signal =
+      TextEditingController(text: '${widget.initial.macdSignal}');
+  late final TextEditingController _kdjN =
+      TextEditingController(text: '${widget.initial.kdjN}');
+  late final TextEditingController _kdjM1 =
+      TextEditingController(text: '${widget.initial.kdjM1}');
+  late final TextEditingController _kdjM2 =
+      TextEditingController(text: '${widget.initial.kdjM2}');
+
+  late bool _showMa = widget.initial.showMa;
+  late bool _showMacd = widget.initial.showMacd;
+  late bool _showKdj = widget.initial.showKdj;
+  late bool _showMacdFs = widget.initial.showMacdFs;
+  late bool _hollowUp = widget.initial.hollowUp;
+  late bool _hollowDown = widget.initial.hollowDown;
+  late bool _swapColors = widget.initial.swapColors;
+
+  int _number(TextEditingController controller, int fallback) =>
+      int.tryParse(controller.text.trim()) ?? fallback;
+
+  @override
+  void dispose() {
+    for (final controller in _ma) {
+      controller.dispose();
+    }
+    _fast.dispose();
+    _slow.dispose();
+    _signal.dispose();
+    _kdjN.dispose();
+    _kdjM1.dispose();
+    _kdjM2.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(tr('指标与样式')),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            SwitchListTile(
+              dense: true,
+              value: _showMa,
+              title: Text(tr('显示均线'), style: const TextStyle(fontSize: 12)),
+              onChanged: (value) => setState(() => _showMa = value),
+            ),
+            Row(
+              children: <Widget>[
+                for (var i = 0; i < _ma.length; i++) ...<Widget>[
+                  Expanded(
+                    child: TextField(
+                      key: ValueKey('finance-chart-ma-$i'),
+                      controller: _ma[i],
+                      keyboardType: TextInputType.number,
+                      textAlign: TextAlign.center,
+                      decoration: InputDecoration(
+                        labelText: tr('均线'),
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  if (i < _ma.length - 1) const SizedBox(width: 6),
+                ],
+              ],
+            ),
+            SwitchListTile(
+              dense: true,
+              value: _showMacd,
+              title: Text(tr('显示 MACD'), style: const TextStyle(fontSize: 12)),
+              onChanged: (value) => setState(() => _showMacd = value),
+            ),
+            SwitchListTile(
+              dense: true,
+              value: _showKdj,
+              title: Text(tr('显示 KDJ'), style: const TextStyle(fontSize: 12)),
+              onChanged: (value) => setState(() => _showKdj = value),
+            ),
+            SwitchListTile(
+              dense: true,
+              value: _showMacdFs,
+              title:
+                  Text(tr('显示 MACDFS'), style: const TextStyle(fontSize: 12)),
+              onChanged: (value) => setState(() => _showMacdFs = value),
+            ),
+            const SizedBox(height: 4),
+            Text(tr('MACD 参数'), style: const TextStyle(fontSize: 11)),
+            Row(
+              children: <Widget>[
+                for (final entry in <MapEntry<String, TextEditingController>>[
+                  MapEntry<String, TextEditingController>(tr('快线'), _fast),
+                  MapEntry<String, TextEditingController>(tr('慢线'), _slow),
+                  MapEntry<String, TextEditingController>(tr('信号'), _signal),
+                ]) ...<Widget>[
+                  Expanded(
+                    child: TextField(
+                      controller: entry.value,
+                      keyboardType: TextInputType.number,
+                      textAlign: TextAlign.center,
+                      decoration: InputDecoration(
+                        labelText: entry.key,
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                ],
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(tr('KDJ 参数'), style: const TextStyle(fontSize: 11)),
+            Row(
+              children: <Widget>[
+                for (final entry in <MapEntry<String, TextEditingController>>[
+                  MapEntry<String, TextEditingController>(tr('周期'), _kdjN),
+                  MapEntry<String, TextEditingController>(tr('K 平滑'), _kdjM1),
+                  MapEntry<String, TextEditingController>(tr('D 平滑'), _kdjM2),
+                ]) ...<Widget>[
+                  Expanded(
+                    child: TextField(
+                      controller: entry.value,
+                      keyboardType: TextInputType.number,
+                      textAlign: TextAlign.center,
+                      decoration: InputDecoration(
+                        labelText: entry.key,
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                ],
+              ],
+            ),
+            SwitchListTile(
+              dense: true,
+              value: _hollowUp,
+              title: Text(tr('上涨空心'), style: const TextStyle(fontSize: 12)),
+              onChanged: (value) => setState(() => _hollowUp = value),
+            ),
+            SwitchListTile(
+              dense: true,
+              value: _hollowDown,
+              title: Text(tr('下跌空心'), style: const TextStyle(fontSize: 12)),
+              onChanged: (value) => setState(() => _hollowDown = value),
+            ),
+            SwitchListTile(
+              dense: true,
+              value: _swapColors,
+              title: Text(tr('涨跌配色对调'), style: const TextStyle(fontSize: 12)),
+              onChanged: (value) => setState(() => _swapColors = value),
+            ),
+          ],
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(tr('取消')),
+        ),
+        FilledButton(
+          key: const ValueKey('finance-chart-settings-confirm'),
+          onPressed: () => Navigator.of(context).pop(
+            FinanceChartSettings(
+              maPeriods: <int>[
+                for (final controller in _ma)
+                  _number(controller, 5).clamp(2, 250),
+              ],
+              showMa: _showMa,
+              showMacd: _showMacd,
+              showKdj: _showKdj,
+              showMacdFs: _showMacdFs,
+              macdFast: _number(_fast, 12).clamp(2, 100),
+              macdSlow: _number(_slow, 26).clamp(3, 200),
+              macdSignal: _number(_signal, 9).clamp(2, 100),
+              kdjN: _number(_kdjN, 9).clamp(2, 100),
+              kdjM1: _number(_kdjM1, 3).clamp(1, 100),
+              kdjM2: _number(_kdjM2, 3).clamp(1, 100),
+              hollowUp: _hollowUp,
+              hollowDown: _hollowDown,
+              swapColors: _swapColors,
+            ),
+          ),
+          child: Text(tr('保存')),
+        ),
+      ],
+    );
+  }
+}
+
+void _dashedLine(Canvas canvas, Offset start, Offset end, Color color) {
+  const dash = 5.0;
+  const gap = 4.0;
+  final paint = Paint()
+    ..color = color
+    ..strokeWidth = 1
+    ..style = PaintingStyle.stroke;
+  var dx = start.dx;
+  while (dx < end.dx) {
+    final next = (dx + dash).clamp(start.dx, end.dx);
+    canvas.drawLine(Offset(dx, start.dy), Offset(next, end.dy), paint);
+    dx += dash + gap;
+  }
 }
 
 void _text(

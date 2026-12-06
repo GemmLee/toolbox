@@ -645,6 +645,7 @@ class FinanceDataSource {
           time: parts[0],
           price: price,
           average: average > 0 ? average : price,
+          volume: parts.length > 5 ? _number(parts[5]) : 0,
         ),
       );
     }
@@ -818,8 +819,8 @@ class FinanceRepository {
     }
     final points = byDate.values.toList(growable: false)
       ..sort((a, b) => a.date.compareTo(b.date));
-    // 内置 124 个交易日 + 本地累积；留足空间避免老数据被过早裁掉。
-    const max = 500;
+    // 只保留最近 60 个 A 股交易日，避免历史图无限变长。
+    const max = 60;
     return points.length > max ? points.sublist(points.length - max) : points;
   }
 

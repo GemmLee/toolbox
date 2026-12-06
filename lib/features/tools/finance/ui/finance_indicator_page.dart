@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/settings/tool_texts.dart';
 import '../../../../core/storage/local_store.dart';
 import '../../../../core/widgets/app_widgets.dart';
+import '../../../../core/widgets/mini_segmented.dart';
 import '../finance_board_page.dart';
 import '../logic/finance_api.dart';
 import '../logic/finance_models.dart';
@@ -21,6 +22,7 @@ class _IndicatorPreset {
     required this.upper,
     required this.lower,
     required this.days,
+    this.range = '5年',
     this.ratio = const <FinanceHistoryPoint>[],
     this.asOfMs,
   });
@@ -32,6 +34,7 @@ class _IndicatorPreset {
   final double upper;
   final double lower;
   final int days;
+  final String range;
   final List<FinanceHistoryPoint> ratio;
   final int? asOfMs;
 
@@ -43,6 +46,7 @@ class _IndicatorPreset {
         'upper': upper,
         'lower': lower,
         'days': days,
+        'range': range,
         'ratio': ratio.map((point) => point.toJson()).toList(growable: false),
         'asOf': asOfMs,
       };
@@ -56,6 +60,8 @@ class _IndicatorPreset {
         upper: (json['upper'] as num?)?.toDouble() ?? 10,
         lower: (json['lower'] as num?)?.toDouble() ?? -10,
         days: (json['days'] as num?)?.toInt() ?? 250,
+        range: json['range']?.toString() ??
+            _rangeOfDays((json['days'] as num?)?.toInt() ?? 250),
         ratio: _readPoints(json['ratio']),
         asOfMs: (json['asOf'] as num?)?.toInt(),
       );
@@ -78,6 +84,23 @@ DateTime? _readDate(dynamic value) {
   return date.year < 2000 ? null : date;
 }
 
+/// 指标测算时间尺度，与策略回测保持一致。
+const Map<String, int> kIndicatorRanges = <String, int>{
+  '1年': 250,
+  '3年': 750,
+  '5年': 1250,
+  '全部': 5000,
+};
+
+int _daysOfRange(String range) => kIndicatorRanges[range] ?? 250;
+
+String _rangeOfDays(int days) {
+  if (days <= 250) return '1年';
+  if (days <= 750) return '3年';
+  if (days <= 1250) return '5年';
+  return '全部';
+}
+
 class FinanceIndicatorPage extends StatefulWidget {
   const FinanceIndicatorPage({super.key, required this.repository});
 
@@ -95,13 +118,13 @@ class _FinanceIndicatorPageState extends State<FinanceIndicatorPage> {
 
   final TextEditingController _upper = TextEditingController(text: '10');
   final TextEditingController _lower = TextEditingController(text: '-10');
-  final TextEditingController _days = TextEditingController(text: '250');
 
   List<_IndicatorPreset> _saved = const <_IndicatorPreset>[];
   List<FinanceHistoryPoint> _ratio = const <FinanceHistoryPoint>[];
   String _numerator = '0.399006';
   String _denominator = '1.000922';
-  bool _loading = true;
+  String _range = '5年';
+  bool _loading = false;
   bool _stale = false;
   DateTime? _asOf;
   String? _error;
@@ -118,7 +141,6 @@ class _FinanceIndicatorPageState extends State<FinanceIndicatorPage> {
     _debounce?.cancel();
     _upper.dispose();
     _lower.dispose();
-    _days.dispose();
     super.dispose();
   }
 
@@ -150,13 +172,15 @@ class _FinanceIndicatorPageState extends State<FinanceIndicatorPage> {
           }
           final upper = (json['upper'] as num?)?.toDouble();
           final lower = (json['lower'] as num?)?.toDouble();
-          final days = (json['days'] as num?)?.toInt();
+          final range = json['range']?.toString();
           if (upper != null) _upper.text = '$upper';
           if (lower != null) _lower.text = '$lower';
-          if (days != null) _days.text = '$days';
+          if (range != null && kIndicatorRanges.containsKey(range)) {
+            _range = range;
+          }
           _ratio = cached;
           _asOf = _readDate(json['asOf']);
-          _loading = cached.isEmpty;
+          _loading = cached.isEmpty && FinanceTradingClock.inUpdateWindow();
         });
       } else if (mounted) {
         setState(() => _saved = saved);
@@ -173,6 +197,13 @@ class _FinanceIndicatorPageState extends State<FinanceIndicatorPage> {
     _debounce = Timer(const Duration(milliseconds: 450), () => _load());
   }
 
+  Future<void> _changeRange(String value) async {
+    if (value == _range || !kIndicatorRanges.containsKey(value)) return;
+    setState(() => _range = value);
+    await _saveCurrentState();
+    await _load(quiet: _ratio.isNotEmpty);
+  }
+
   Future<void> _apply(_IndicatorPreset preset) async {
     if (!mounted) return;
     _debounce?.cancel();
@@ -181,7 +212,9 @@ class _FinanceIndicatorPageState extends State<FinanceIndicatorPage> {
       _denominator = preset.denominator;
       _upper.text = '${preset.upper}';
       _lower.text = '${preset.lower}';
-      _days.text = '${preset.days}';
+      _range = kIndicatorRanges.containsKey(preset.range)
+          ? preset.range
+          : _rangeOfDays(preset.days);
       _ratio = preset.ratio;
       _asOf = preset.asOfMs == null
           ? null
@@ -195,8 +228,11 @@ class _FinanceIndicatorPageState extends State<FinanceIndicatorPage> {
   Future<void> _load({bool force = false, bool quiet = false}) async {
     if (!mounted) return;
     _debounce?.cancel();
-    if (!quiet || _ratio.isEmpty) setState(() => _loading = true);
-    final days = (int.tryParse(_days.text.trim()) ?? 250).clamp(20, 1000);
+    if ((!quiet || _ratio.isEmpty) &&
+        (force || FinanceTradingClock.inUpdateWindow())) {
+      setState(() => _loading = true);
+    }
+    final days = _daysOfRange(_range);
     final results = await Future.wait(<Future<dynamic>>[
       widget.repository.history(_numerator, limit: days, force: force),
       widget.repository.history(_denominator, limit: days, force: force),
@@ -222,7 +258,8 @@ class _FinanceIndicatorPageState extends State<FinanceIndicatorPage> {
         'denominator': _denominator,
         'upper': double.tryParse(_upper.text.trim()) ?? 10,
         'lower': double.tryParse(_lower.text.trim()) ?? -10,
-        'days': (int.tryParse(_days.text.trim()) ?? 250).clamp(20, 1000),
+        'days': _daysOfRange(_range),
+        'range': _range,
         'ratio': _ratio.map((point) => point.toJson()).toList(growable: false),
         'asOf': _asOf?.millisecondsSinceEpoch,
       });
@@ -244,7 +281,8 @@ class _FinanceIndicatorPageState extends State<FinanceIndicatorPage> {
       denominator: _denominator,
       upper: double.tryParse(_upper.text.trim()) ?? 10,
       lower: double.tryParse(_lower.text.trim()) ?? -10,
-      days: (int.tryParse(_days.text.trim()) ?? 250).clamp(20, 1000),
+      days: _daysOfRange(_range),
+      range: _range,
       ratio: List<FinanceHistoryPoint>.of(_ratio),
       asOfMs: _asOf?.millisecondsSinceEpoch,
     );
@@ -365,9 +403,23 @@ class _FinanceIndicatorPageState extends State<FinanceIndicatorPage> {
                   Expanded(child: _field(_upper, tr('上界 %'), redrawOnly: true)),
                   const SizedBox(width: 8),
                   Expanded(child: _field(_lower, tr('下界 %'), redrawOnly: true)),
-                  const SizedBox(width: 8),
-                  Expanded(child: _field(_days, tr('回看天数'))),
                 ],
+              ),
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: MiniSegmented<String>(
+                  options: <MiniSegmentedOption<String>>[
+                    for (final entry in kIndicatorRanges.entries)
+                      MiniSegmentedOption<String>(
+                        value: entry.key,
+                        label: tr(entry.key),
+                        key: ValueKey('finance-indicator-range-${entry.key}'),
+                      ),
+                  ],
+                  selected: _range,
+                  onChanged: _changeRange,
+                ),
               ),
               const SizedBox(height: 8),
               Align(

@@ -123,15 +123,24 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('finance-chart-trends')), findsOneWidget);
     expect(find.byKey(const ValueKey('finance-chart-day')), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('finance-chart-settings')), findsOneWidget);
+    expect(find.textContaining('高 '), findsWidgets);
     await tester.tap(find.byKey(const ValueKey('finance-chart-day')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('finance-chart-month')), findsOneWidget);
-    // K 线支持均线、成交量与缩放平移。
+    // K 线支持均线、成交量、MACD/KDJ 与缩放/拖动切换。
     expect(find.text('MA5'), findsOneWidget);
     expect(find.text('MA10'), findsOneWidget);
     expect(find.text('MA20'), findsOneWidget);
+    expect(find.text('MACD'), findsOneWidget);
     expect(find.textContaining('双指水平缩放'), findsNothing);
     expect(find.byKey(const ValueKey('finance-kline-zoom-in')), findsOneWidget);
+    final hand = find.byKey(const ValueKey('finance-kline-drag-toggle'));
+    expect(hand, findsOneWidget);
+    await tester.tap(hand);
+    await tester.pumpAndSettle();
+    expect(hand, findsOneWidget);
     await tester.tap(find.text('月K'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('finance-chart-close')));
@@ -146,6 +155,8 @@ void main() {
     expect(find.text('成交额历史'), findsOneWidget);
     expect(find.text('市场风格'), findsNothing);
     expect(find.byKey(const ValueKey('finance-breadth-chart')), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('finance-breadth-series')), findsOneWidget);
 
     // 柱状图点选某一天后，下方读数切换到对应日期。
     final chartRect =
@@ -176,10 +187,10 @@ void main() {
     expect(find.byKey(const ValueKey('finance-indicator-denominator')),
         findsOneWidget);
 
-    // 参数改动后防抖自动重算；页面不再放常驻小字提示，另存为只保留图标与三个字。
-    await tester.enterText(
-        find.byKey(const ValueKey('finance-indicator-回看天数')), '200');
-    await tester.pump(const Duration(milliseconds: 500));
+    // 时间尺度改成 1 年后自动重算；另存为只保留图标与三个字。
+    expect(find.byKey(const ValueKey('finance-indicator-range-5年')),
+        findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('finance-indicator-range-1年')));
     await tester.pumpAndSettle();
     expect(find.text('参数修改后自动重算，无需点刷新'), findsNothing);
     expect(

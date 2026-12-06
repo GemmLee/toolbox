@@ -187,7 +187,7 @@ class _FinanceBacktestPageState extends State<FinanceBacktestPage> {
   // 只存用户自定义策略；内置策略由 _kStrategies 提供，避免下拉项重复。
   List<_Strategy> _strategies = const <_Strategy>[];
   BacktestResult? _result;
-  bool _loading = true;
+  bool _loading = false;
   String? _error;
 
   List<_Asset> get _nonCashAssets =>
@@ -434,10 +434,13 @@ class _FinanceBacktestPageState extends State<FinanceBacktestPage> {
 
   Future<void> _run() async {
     if (!mounted) return;
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+    // 非交易时段复用缓存，异步读盘期间不显示整页转圈。
+    if (_result == null || FinanceTradingClock.inUpdateWindow()) {
+      setState(() {
+        _loading = true;
+      });
+    }
+    setState(() => _error = null);
     final activeAssets = _assets
         .where((asset) => !asset.cash && (_weights[asset.id] ?? 0) > 0)
         .toList(growable: false);
@@ -592,57 +595,6 @@ class _FinanceBacktestPageState extends State<FinanceBacktestPage> {
                   ),
                 ],
               ),
-              const SizedBox(height: 6),
-              Row(
-                children: <Widget>[
-                  SmallHint(text: tr('基准')),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Container(
-                      height: 32,
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      decoration: BoxDecoration(
-                        color: Theme.of(context)
-                            .colorScheme
-                            .surfaceContainerLowest,
-                        border: Border.all(
-                          color: Theme.of(context).colorScheme.outlineVariant,
-                        ),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
-                          key: const ValueKey('finance-backtest-benchmark'),
-                          borderRadius: BorderRadius.circular(12),
-                          value: kFinanceInstruments
-                                  .any((i) => i.secid == _benchmark)
-                              ? _benchmark
-                              : kFinanceInstruments.first.secid,
-                          isDense: true,
-                          isExpanded: true,
-                          itemHeight: 48,
-                          menuMaxHeight: 260,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: Theme.of(context).colorScheme.onSurface,
-                          ),
-                          items: <DropdownMenuItem<String>>[
-                            for (final instrument in kFinanceInstruments)
-                              DropdownMenuItem<String>(
-                                value: instrument.secid,
-                                child: Text(
-                                  tr(instrument.name),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                          ],
-                          onChanged: _changeBenchmark,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
             ],
           ),
           const SizedBox(height: 10),
@@ -746,9 +698,7 @@ class _FinanceBacktestPageState extends State<FinanceBacktestPage> {
                       child:
                           _stat(tr('夏普比率'), _result!.sharpe.toStringAsFixed(2)),
                     ),
-                    Expanded(
-                      child: _stat(tr('基准'), tr(_benchmarkName())),
-                    ),
+                    Expanded(child: _benchmarkStat()),
                   ],
                 ),
                 const SizedBox(height: 10),
@@ -773,14 +723,43 @@ class _FinanceBacktestPageState extends State<FinanceBacktestPage> {
     );
   }
 
-  String _benchmarkName() {
-    for (final instrument in kFinanceInstruments) {
-      if (instrument.secid == _benchmark) return instrument.name;
-    }
-    for (final asset in _assets) {
-      if (asset.secid == _benchmark) return asset.name;
-    }
-    return '沪深300';
+  /// 回测结果里的「基准」读数本身可点，点当前标的直接换基准。
+  Widget _benchmarkStat() {
+    final theme = Theme.of(context);
+    final value = kFinanceInstruments.any((i) => i.secid == _benchmark)
+        ? _benchmark
+        : kFinanceInstruments.first.secid;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        SmallHint(text: tr('基准')),
+        const SizedBox(height: 2),
+        DropdownButton<String>(
+          key: const ValueKey('finance-backtest-benchmark'),
+          value: value,
+          isDense: true,
+          underline: const SizedBox.shrink(),
+          borderRadius: BorderRadius.circular(12),
+          menuMaxHeight: 260,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            color: theme.colorScheme.onSurface,
+          ),
+          items: <DropdownMenuItem<String>>[
+            for (final instrument in kFinanceInstruments)
+              DropdownMenuItem<String>(
+                value: instrument.secid,
+                child: Text(
+                  tr(instrument.name),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+          ],
+          onChanged: _changeBenchmark,
+        ),
+      ],
+    );
   }
 
   Widget _legend(String label, Color color) => Row(

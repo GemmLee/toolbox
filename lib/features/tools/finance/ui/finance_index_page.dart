@@ -25,7 +25,7 @@ class _FinanceIndexPageState extends State<FinanceIndexPage> {
 
   final Set<String> _visible = <String>{};
   List<FinanceQuote> _quotes = const <FinanceQuote>[];
-  bool _loading = true;
+  bool _loading = false;
   bool _stale = false;
   DateTime? _asOf;
   String? _error;
@@ -73,8 +73,9 @@ class _FinanceIndexPageState extends State<FinanceIndexPage> {
 
   Future<void> _load({bool force = false}) async {
     if (!mounted) return;
-    // 已有缓存时静默取数，不进入 loading 态，避免进入页面闪一下刷新动画。
-    final silent = !force && _quotes.isNotEmpty;
+    // 已有缓存或不在 A 股更新窗口时静默取缓存，不闪刷新动画。
+    final silent =
+        !force && (_quotes.isNotEmpty || !FinanceTradingClock.inUpdateWindow());
     if (!silent) setState(() => _loading = true);
     final result =
         await widget.repository.quotes(kFinanceInstruments, force: force);

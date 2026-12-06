@@ -7,7 +7,13 @@ import '../data/quiz_models.dart';
 import 'xls_reader.dart';
 
 /// 刷题助手支持导入的表格格式。
-const List<String> kExcelImportExtensions = <String>['xls', 'xlsx', 'xlsm'];
+const List<String> kExcelImportExtensions = <String>[
+  'xls',
+  'xlsx',
+  'xlsm',
+  'csv',
+  'tsv',
+];
 
 /// Excel 导入结果：一段可直接交给 [QuizImporter.parse] 的题库 JSON，
 /// 加上展示给用户的结果摘要。
@@ -66,13 +72,21 @@ class QuizExcelImporter {
   static const int _shortAnswerLimit = 15;
 
   static ExcelImportResult parse(List<int> bytes, {required String fileName}) {
-    final rows = _readRows(bytes);
+    final rows = _readRows(bytes, fileName: fileName);
     final headerDetected = _isHeader(rows.first);
     final data = headerDetected ? rows.skip(1).toList() : rows;
+    // 有表头时优先按列名取数据，兼容题干/答案不在固定位置、选项不连续的表格。
+    final mapped = headerDetected ? _headerMapOf(rows.first) : null;
+    final useMap = mapped != null && mapped.valid;
 
-    final typeColumnDetected =
-        data.isNotEmpty && _typeOf(_at(data.first, 0)) != null;
-    final stemIndex = typeColumnDetected ? 1 : 0;
+    final typeColumnDetected = useMap
+        ? mapped.type >= 0
+        : data.isNotEmpty && _typeOf(_at(data.first, 0)) != null;
+    final stemIndex = useMap
+        ? mapped.stem
+        : typeColumnDetected
+            ? 1
+            : 0;
     final optionStart = stemIndex + 1;
 
     final questions = <Map<String, dynamic>>[];
@@ -92,31 +106,50 @@ class QuizExcelImporter {
         continue;
       }
 
-      // 选项：从题干后一列开始连续取非空单元格，遇到空列即认为选项区结束。
-      final rawOptions = <String>[];
+      late final List<String> rawOptions;
+      late final String answerRaw;
+      late final String analysis;
+      late final QuestionType? explicit;
       var cursor = optionStart;
-      while (cursor < row.length && _at(row, cursor).trim().isNotEmpty) {
-        rawOptions.add(_at(row, cursor).trim());
-        cursor++;
+      if (useMap) {
+        final map = mapped;
+        rawOptions = <String>[
+          for (final index in map.options) _at(row, index).trim(),
+        ].where((value) => value.isNotEmpty).toList();
+        answerRaw = _at(row, map.answer).trim();
+        analysis = map.analysis >= 0
+            ? _at(row, map.analysis).trim()
+            : row
+                .skip(map.answer + 1)
+                .map((value) => value.trim())
+                .where((value) => value.isNotEmpty)
+                .join('\n');
+        explicit = map.type >= 0 ? _typeOf(_at(row, map.type)) : null;
+      } else {
+        // 无表头：从题干后一列开始连续取非空单元格，遇到空列即认为选项区结束。
+        rawOptions = <String>[];
+        while (cursor < row.length && _at(row, cursor).trim().isNotEmpty) {
+          rawOptions.add(_at(row, cursor).trim());
+          cursor++;
+        }
+        // 跳过空列（可空一列或更多），其后第一格为答案。
+        while (cursor < row.length && _at(row, cursor).trim().isEmpty) {
+          cursor++;
+        }
+        answerRaw = _at(row, cursor).trim();
+        analysis = row
+            .skip(cursor + 1)
+            .map((value) => value.trim())
+            .where((value) => value.isNotEmpty)
+            .join('\n');
+        explicit = typeColumnDetected ? _typeOf(_at(row, 0)) : null;
       }
-      // 跳过空列（可空一列或更多），其后第一格为答案。
-      while (cursor < row.length && _at(row, cursor).trim().isEmpty) {
-        cursor++;
-      }
-      final answerRaw = _at(row, cursor).trim();
       if (answerRaw.isEmpty) {
         skipped++;
         _addIssue(issues,
             '${trf('第 {n} 行', {'n': lineNo})}${tr('缺少答案，选项与答案之间需留一个空列')}');
         continue;
       }
-      final analysis = row
-          .skip(cursor + 1)
-          .map((s) => s.trim())
-          .where((s) => s.isNotEmpty)
-          .join('\n');
-
-      final explicit = typeColumnDetected ? _typeOf(_at(row, 0)) : null;
       final options = _parseOptions(rawOptions);
       final type = explicit ?? _inferType(options, answerRaw);
 
@@ -227,9 +260,16 @@ class QuizExcelImporter {
   static final RegExp _optionPrefix = RegExp(r'^\s*([A-Za-z])\s*[、．.，,：:]\s*');
 
   static List<_Option> _parseOptions(List<String> raws) {
+    // 有些表格把多个选项塞进同一格，用竖线 / 换行分隔。
+    final expanded = <String>[
+      for (final raw in raws)
+        for (final part in raw.split(RegExp(r'[|\n]'))) ...<String>[
+          if (part.trim().isNotEmpty) part.trim(),
+        ],
+    ];
     final out = <_Option>[];
-    for (var i = 0; i < raws.length; i++) {
-      final raw = raws[i];
+    for (var i = 0; i < expanded.length; i++) {
+      final raw = expanded[i];
       final match = _optionPrefix.firstMatch(raw);
       final key = match != null
           ? match.group(1)!.toUpperCase()
@@ -342,6 +382,53 @@ class QuizExcelImporter {
     return hits >= 2;
   }
 
+  /// 按表头列名识别题干/选项/答案，兼容非固定列布局。
+  static _HeaderMap? _headerMapOf(List<String> header) {
+    var stem = -1;
+    var type = -1;
+    var answer = -1;
+    var analysis = -1;
+    final options = <int>[];
+    for (var i = 0; i < header.length; i++) {
+      final raw = header[i].trim().toLowerCase();
+      final value = raw.replaceAll(RegExp(r'[\s_\-]+'), '');
+      if (value.isEmpty) continue;
+      if (options.isEmpty && RegExp(r'^[a-f][\.、:：]?$').hasMatch(value)) {
+        options.add(i);
+      } else if (value.contains('选项') ||
+          value.contains('option') ||
+          value.contains('choice')) {
+        options.add(i);
+      } else if (value.contains('题型') || value.contains('type')) {
+        type = i;
+      } else if (value.contains('答案') ||
+          value.contains('answer') ||
+          value.contains('correct')) {
+        answer = i;
+      } else if (value.contains('解析') ||
+          value.contains('分析') ||
+          value.contains('explanation')) {
+        analysis = i;
+      } else if (value.contains('题干') ||
+          value.contains('题目') ||
+          value.contains('问题') ||
+          value.contains('question') ||
+          value.contains('stem') ||
+          value.contains('prompt') ||
+          value == 'q' ||
+          value.contains('内容')) {
+        stem = i;
+      }
+    }
+    return _HeaderMap(
+      stem: stem,
+      type: type,
+      answer: answer,
+      analysis: analysis,
+      options: options,
+    );
+  }
+
   static String _bankNameOf(String fileName) {
     final name = fileName
         .replaceFirst(RegExp(r'\.[^.]+$'), '')
@@ -352,7 +439,14 @@ class QuizExcelImporter {
 
   // ---------- xlsx 读取 ----------
 
-  static List<List<String>> _readRows(List<int> bytes) {
+  static List<List<String>> _readRows(
+    List<int> bytes, {
+    required String fileName,
+  }) {
+    final extension = fileName.replaceFirst(RegExp(r'^.*\.'), '').toLowerCase();
+    if (extension == 'csv' || extension == 'tsv') {
+      return _readDelimitedRows(bytes, extension == 'tsv' ? '\t' : ',');
+    }
     if (XlsReader.looksLikeXls(bytes)) {
       try {
         return XlsReader.readRows(bytes);
@@ -361,6 +455,51 @@ class QuizExcelImporter {
       }
     }
     return _readXlsxRows(bytes);
+  }
+
+  static List<List<String>> _readDelimitedRows(
+    List<int> bytes,
+    String delimiter,
+  ) {
+    String text;
+    try {
+      text = utf8.decode(bytes);
+    } catch (_) {
+      text = utf8.decode(bytes, allowMalformed: true);
+    }
+    final rows = <List<String>>[];
+    for (final line
+        in text.replaceAll('\r\n', '\n').replaceAll('\r', '\n').split('\n')) {
+      if (line.trim().isEmpty) continue;
+      final cells = _splitDelimitedLine(line, delimiter);
+      if (cells.any((cell) => cell.trim().isNotEmpty)) rows.add(cells);
+    }
+    if (rows.isEmpty) throw ExcelImportException(tr('表格中没有数据'));
+    return rows;
+  }
+
+  static List<String> _splitDelimitedLine(String line, String delimiter) {
+    final cells = <String>[];
+    final buffer = StringBuffer();
+    var quoted = false;
+    for (var i = 0; i < line.length; i++) {
+      final char = line[i];
+      if (char == '"') {
+        if (quoted && i + 1 < line.length && line[i + 1] == '"') {
+          buffer.write('"');
+          i++;
+        } else {
+          quoted = !quoted;
+        }
+      } else if (char == delimiter && !quoted) {
+        cells.add(buffer.toString().trim());
+        buffer.clear();
+      } else {
+        buffer.write(char);
+      }
+    }
+    cells.add(buffer.toString().trim());
+    return cells;
   }
 
   static List<List<String>> _readXlsxRows(List<int> bytes) {
@@ -481,6 +620,24 @@ class QuizExcelImporter {
       .replaceAll('&apos;', "'")
       .replaceAll('&#39;', "'")
       .replaceAll('&amp;', '&');
+}
+
+class _HeaderMap {
+  const _HeaderMap({
+    required this.stem,
+    required this.type,
+    required this.answer,
+    required this.analysis,
+    required this.options,
+  });
+
+  final int stem;
+  final int type;
+  final int answer;
+  final int analysis;
+  final List<int> options;
+
+  bool get valid => stem >= 0 && answer >= 0;
 }
 
 class _Option {

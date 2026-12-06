@@ -452,16 +452,19 @@ class FinanceTrendPoint {
     required this.time,
     required this.price,
     required this.average,
+    this.volume = 0,
   });
 
   final String time;
   final double price;
   final double average;
+  final double volume;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'time': time,
         'price': price,
         'average': average,
+        'volume': volume,
       };
 
   factory FinanceTrendPoint.fromJson(Map<String, dynamic> json) =>
@@ -469,6 +472,7 @@ class FinanceTrendPoint {
         time: json['time']?.toString() ?? '',
         price: _asDouble(json['price']),
         average: _asDouble(json['average']),
+        volume: _asDouble(json['volume']),
       );
 }
 
@@ -522,6 +526,96 @@ List<double?> movingAverage(List<double> values, int period) {
     sum += values[i];
     if (i >= period) sum -= values[i - period];
     if (i >= period - 1) result[i] = sum / period;
+  }
+  return result;
+}
+
+/// MACD 一点：[histogram] 为国内常见的 (DIF - DEA) * 2。
+class MacdPoint {
+  const MacdPoint({
+    required this.dif,
+    required this.dea,
+    required this.histogram,
+  });
+
+  final double dif;
+  final double dea;
+  final double histogram;
+}
+
+List<double> _ema(List<double> values, int period) {
+  if (values.isEmpty) return const <double>[];
+  final safe = period < 1 ? 1 : period;
+  final alpha = 2 / (safe + 1);
+  final result = <double>[values.first];
+  for (var i = 1; i < values.length; i++) {
+    result.add(values[i] * alpha + result.last * (1 - alpha));
+  }
+  return result;
+}
+
+/// MACD：快/慢 EMA 之差为 DIF，DIF 的 EMA 为 DEA，柱为差值两倍。
+/// 分时（分钟线）同样可复用，界面上称为 MACDFS。
+List<MacdPoint> macd(
+  List<double> values, {
+  int fast = 12,
+  int slow = 26,
+  int signal = 9,
+}) {
+  if (values.isEmpty) return const <MacdPoint>[];
+  final f = fast < 1 ? 12 : fast;
+  final s = slow <= f ? f + 1 : slow;
+  final sig = signal < 1 ? 9 : signal;
+  final fastEma = _ema(values, f);
+  final slowEma = _ema(values, s);
+  final dif = <double>[
+    for (var i = 0; i < values.length; i++) fastEma[i] - slowEma[i],
+  ];
+  final dea = _ema(dif, sig);
+  return <MacdPoint>[
+    for (var i = 0; i < values.length; i++)
+      MacdPoint(
+        dif: dif[i],
+        dea: dea[i],
+        histogram: (dif[i] - dea[i]) * 2,
+      ),
+  ];
+}
+
+/// KDJ 一点：K/D 平滑，J = 3K - 2D。
+class KdjPoint {
+  const KdjPoint({required this.k, required this.d, required this.j});
+
+  final double k;
+  final double d;
+  final double j;
+}
+
+List<KdjPoint> kdj(
+  List<FinanceHistoryPoint> points, {
+  int n = 9,
+  int m1 = 3,
+  int m2 = 3,
+}) {
+  if (points.isEmpty) return const <KdjPoint>[];
+  final period = n < 2 ? 9 : n;
+  final smoothK = m1 < 1 ? 3 : m1;
+  final smoothD = m2 < 1 ? 3 : m2;
+  var k = 50.0;
+  var d = 50.0;
+  final result = <KdjPoint>[];
+  for (var i = 0; i < points.length; i++) {
+    final start = i - period + 1 < 0 ? 0 : i - period + 1;
+    final window = points.sublist(start, i + 1);
+    final high = window.map((p) => p.high).reduce((a, b) => a > b ? a : b);
+    final low = window.map((p) => p.low).reduce((a, b) => a < b ? a : b);
+    final close = points[i].close;
+    final rsv = (high - low).abs() < 1e-9
+        ? k
+        : ((close - low) / (high - low) * 100).clamp(0.0, 100.0);
+    k = ((smoothK - 1) * k + rsv) / smoothK;
+    d = ((smoothD - 1) * d + k) / smoothD;
+    result.add(KdjPoint(k: k, d: d, j: 3 * k - 2 * d));
   }
   return result;
 }

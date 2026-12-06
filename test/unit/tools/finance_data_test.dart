@@ -297,6 +297,56 @@ void main() {
     expect(result.totalReturn, greaterThan(0));
   });
 
+  test('MACD 与 KDJ 指标按参数产出有限序列', () {
+    final closes = List<double>.generate(
+      40,
+      (i) => 100 + i * 0.5 + (i % 3) * 0.2,
+    );
+    final macdPoints = macd(closes, fast: 5, slow: 10, signal: 4);
+    expect(macdPoints, hasLength(40));
+    expect(macdPoints.last.dif, greaterThan(0));
+    expect(
+      macdPoints.every(
+          (p) => p.dif.isFinite && p.dea.isFinite && p.histogram.isFinite),
+      isTrue,
+    );
+    expect(
+        macdPoints.last.histogram,
+        closeTo(
+          (macdPoints.last.dif - macdPoints.last.dea) * 2,
+          1e-9,
+        ));
+
+    final candles = List<FinanceHistoryPoint>.generate(
+      20,
+      (i) => FinanceHistoryPoint(
+        date: '2026-12-${(i + 1).toString().padLeft(2, '0')}',
+        open: 100 + i * 0.4,
+        close: 101 + i * 0.5,
+        high: 102 + i * 0.5,
+        low: 99 + i * 0.4,
+      ),
+    );
+    final kdjPoints = kdj(candles, n: 7, m1: 2, m2: 3);
+    expect(kdjPoints, hasLength(20));
+    final last = kdjPoints.last;
+    expect(last.k >= 0 && last.k <= 100, isTrue);
+    expect(last.d >= 0 && last.d <= 100, isTrue);
+    expect(last.j, closeTo(3 * last.k - 2 * last.d, 1e-9));
+    expect(kdjPoints.every((p) => p.k.isFinite && p.d.isFinite), isTrue);
+  });
+
+  test('分时成交量随 JSON 往返保留', () {
+    final point = FinanceTrendPoint.fromJson(const <String, dynamic>{
+      'time': '09:30',
+      'price': 100,
+      'average': 100,
+      'volume': 12345,
+    });
+    expect(point.volume, 12345);
+    expect(FinanceTrendPoint.fromJson(point.toJson()).volume, 12345);
+  });
+
   test('移动均线按周期计算，前 n-1 项为空', () {
     final ma = movingAverage(const <double>[1, 2, 3, 4, 5], 3);
     expect(ma[0], isNull);
@@ -362,7 +412,7 @@ void main() {
     final breadth = await repo.breadth();
     expect(breadth.data.single.total, 5920);
     final history = await repo.breadthHistory();
-    expect(history.data.length, greaterThanOrEqualTo(124));
+    expect(history.data.length, 60);
     expect(history.data.last.date, '2026-12-04');
     expect(history.data.last.up, 3000);
   });
@@ -370,9 +420,10 @@ void main() {
   test('内置涨跌历史仅含 A 股交易日，休息日刷新不追加快照', () async {
     final historyRepo = FinanceRepository(source: _FakeSource());
     final seeded = await historyRepo.breadthHistory();
-    expect(seeded.data.length, greaterThanOrEqualTo(124));
-    expect(seeded.data.first.date, '2026-06-05');
+    expect(seeded.data.length, 60);
+    expect(seeded.data.first.date, '2026-09-04');
     expect(seeded.data.last.date, '2026-12-04');
+    expect(seeded.data.any((point) => point.date == '2026-06-05'), isFalse);
     expect(seeded.data.any((point) => point.date == '2026-10-01'), isFalse);
     expect(seeded.data.any((point) => point.date == '2026-12-05'), isFalse);
     expect(
