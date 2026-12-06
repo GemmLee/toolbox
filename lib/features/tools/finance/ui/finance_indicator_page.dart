@@ -11,7 +11,7 @@ import '../logic/finance_models.dart';
 import 'finance_charts.dart';
 import 'finance_range_chart.dart';
 
-/// 用户保存的自制相对价值组合。
+/// 用户保存的自制相对价值组合，附带一份计算结果缓存，切回时立即可见。
 class _IndicatorPreset {
   const _IndicatorPreset({
     required this.id,
@@ -21,6 +21,8 @@ class _IndicatorPreset {
     required this.upper,
     required this.lower,
     required this.days,
+    this.ratio = const <FinanceHistoryPoint>[],
+    this.asOfMs,
   });
 
   final String id;
@@ -30,6 +32,8 @@ class _IndicatorPreset {
   final double upper;
   final double lower;
   final int days;
+  final List<FinanceHistoryPoint> ratio;
+  final int? asOfMs;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'id': id,
@@ -39,6 +43,8 @@ class _IndicatorPreset {
         'upper': upper,
         'lower': lower,
         'days': days,
+        'ratio': ratio.map((point) => point.toJson()).toList(growable: false),
+        'asOf': asOfMs,
       };
 
   factory _IndicatorPreset.fromJson(Map<String, dynamic> json) =>
@@ -50,7 +56,26 @@ class _IndicatorPreset {
         upper: (json['upper'] as num?)?.toDouble() ?? 10,
         lower: (json['lower'] as num?)?.toDouble() ?? -10,
         days: (json['days'] as num?)?.toInt() ?? 250,
+        ratio: _readPoints(json['ratio']),
+        asOfMs: (json['asOf'] as num?)?.toInt(),
       );
+}
+
+List<FinanceHistoryPoint> _readPoints(dynamic items) {
+  if (items is! List) return const <FinanceHistoryPoint>[];
+  final points = <FinanceHistoryPoint>[];
+  for (final item in items) {
+    if (item is Map) {
+      points.add(FinanceHistoryPoint.fromJson(Map<String, dynamic>.from(item)));
+    }
+  }
+  return points;
+}
+
+DateTime? _readDate(dynamic value) {
+  if (value is! num) return null;
+  final date = DateTime.fromMillisecondsSinceEpoch(value.toInt());
+  return date.year < 2000 ? null : date;
 }
 
 class FinanceIndicatorPage extends StatefulWidget {
@@ -64,6 +89,7 @@ class FinanceIndicatorPage extends StatefulWidget {
 
 class _FinanceIndicatorPageState extends State<FinanceIndicatorPage> {
   static const String _presetsKey = 'finance_indicator_presets_v3';
+  static const String _stateKey = 'finance_indicator_current_v1';
   static const Color _up = Color(0xFFD93B48);
   static const Color _down = Color(0xFF2E9E5B);
 
@@ -77,7 +103,6 @@ class _FinanceIndicatorPageState extends State<FinanceIndicatorPage> {
   String _denominator = '1.000922';
   bool _loading = true;
   bool _stale = false;
-  bool _pending = false;
   DateTime? _asOf;
   String? _error;
   Timer? _debounce;
@@ -98,28 +123,53 @@ class _FinanceIndicatorPageState extends State<FinanceIndicatorPage> {
   }
 
   Future<void> _loadPresets() async {
+    List<_IndicatorPreset> saved = const <_IndicatorPreset>[];
     try {
       final json = await LocalStore.readMap(_presetsKey);
       final items = json?['items'];
       if (items is List) {
-        final parsed = <_IndicatorPreset>[];
-        for (final item in items) {
-          if (item is Map<String, dynamic>) {
-            parsed.add(_IndicatorPreset.fromJson(item));
-          }
-        }
-        if (mounted) setState(() => _saved = parsed);
+        saved = <_IndicatorPreset>[
+          for (final item in items)
+            if (item is Map<String, dynamic>) _IndicatorPreset.fromJson(item),
+        ];
       }
     } catch (_) {
       // 偏好损坏时沿用默认参数。
     }
-    await _load();
+    try {
+      final json = await LocalStore.readMap(_stateKey);
+      if (json != null && mounted) {
+        final cached = _readPoints(json['ratio']);
+        setState(() {
+          _saved = saved;
+          final numerator = json['numerator']?.toString();
+          final denominator = json['denominator']?.toString();
+          if (numerator != null && numerator.isNotEmpty) _numerator = numerator;
+          if (denominator != null && denominator.isNotEmpty) {
+            _denominator = denominator;
+          }
+          final upper = (json['upper'] as num?)?.toDouble();
+          final lower = (json['lower'] as num?)?.toDouble();
+          final days = (json['days'] as num?)?.toInt();
+          if (upper != null) _upper.text = '$upper';
+          if (lower != null) _lower.text = '$lower';
+          if (days != null) _days.text = '$days';
+          _ratio = cached;
+          _asOf = _readDate(json['asOf']);
+          _loading = cached.isEmpty;
+        });
+      } else if (mounted) {
+        setState(() => _saved = saved);
+      }
+    } catch (_) {
+      if (mounted) setState(() => _saved = saved);
+    }
+    await _load(quiet: _ratio.isNotEmpty);
   }
 
   /// 参数改动 0.45 秒后自动重算，避免每敲一个字符就打接口。
   void _scheduleLoad() {
     _debounce?.cancel();
-    if (mounted) setState(() => _pending = true);
     _debounce = Timer(const Duration(milliseconds: 450), () => _load());
   }
 
@@ -127,20 +177,25 @@ class _FinanceIndicatorPageState extends State<FinanceIndicatorPage> {
     if (!mounted) return;
     _debounce?.cancel();
     setState(() {
-      _pending = false;
       _numerator = preset.numerator;
       _denominator = preset.denominator;
       _upper.text = '${preset.upper}';
       _lower.text = '${preset.lower}';
       _days.text = '${preset.days}';
+      _ratio = preset.ratio;
+      _asOf = preset.asOfMs == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(preset.asOfMs!);
+      _loading = preset.ratio.isEmpty;
+      _error = null;
     });
-    await _load();
+    await _load(quiet: preset.ratio.isNotEmpty);
   }
 
-  Future<void> _load({bool force = false}) async {
+  Future<void> _load({bool force = false, bool quiet = false}) async {
     if (!mounted) return;
     _debounce?.cancel();
-    setState(() => _loading = true);
+    if (!quiet || _ratio.isEmpty) setState(() => _loading = true);
     final days = (int.tryParse(_days.text.trim()) ?? 250).clamp(20, 1000);
     final results = await Future.wait(<Future<dynamic>>[
       widget.repository.history(_numerator, limit: days, force: force),
@@ -156,8 +211,24 @@ class _FinanceIndicatorPageState extends State<FinanceIndicatorPage> {
       _asOf = a.asOf;
       _error = a.error ?? b.error;
       _loading = false;
-      _pending = false;
     });
+    await _saveCurrentState();
+  }
+
+  Future<void> _saveCurrentState() async {
+    try {
+      await LocalStore.writeMap(_stateKey, <String, dynamic>{
+        'numerator': _numerator,
+        'denominator': _denominator,
+        'upper': double.tryParse(_upper.text.trim()) ?? 10,
+        'lower': double.tryParse(_lower.text.trim()) ?? -10,
+        'days': (int.tryParse(_days.text.trim()) ?? 250).clamp(20, 1000),
+        'ratio': _ratio.map((point) => point.toJson()).toList(growable: false),
+        'asOf': _asOf?.millisecondsSinceEpoch,
+      });
+    } catch (_) {
+      // 缓存写失败不影响展示。
+    }
   }
 
   Future<void> _savePreset() async {
@@ -174,6 +245,8 @@ class _FinanceIndicatorPageState extends State<FinanceIndicatorPage> {
       upper: double.tryParse(_upper.text.trim()) ?? 10,
       lower: double.tryParse(_lower.text.trim()) ?? -10,
       days: (int.tryParse(_days.text.trim()) ?? 250).clamp(20, 1000),
+      ratio: List<FinanceHistoryPoint>.of(_ratio),
+      asOfMs: _asOf?.millisecondsSinceEpoch,
     );
     final next = <_IndicatorPreset>[..._saved, preset];
     setState(() => _saved = next);
@@ -297,17 +370,13 @@ class _FinanceIndicatorPageState extends State<FinanceIndicatorPage> {
                 ],
               ),
               const SizedBox(height: 8),
-              SmallHint(
-                key: const ValueKey('finance-indicator-status'),
-                text: _pending ? tr('参数已修改，正在更新…') : tr('参数修改后自动重算，无需点刷新'),
-              ),
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton.icon(
                   key: const ValueKey('finance-indicator-save'),
                   onPressed: _savePreset,
-                  icon: const Icon(Icons.bookmark_add_outlined, size: 17),
-                  label: Text(tr('另存为我的组合')),
+                  icon: const Icon(Icons.save_outlined, size: 17),
+                  label: Text(tr('另存为')),
                   style: compactActionButtonStyle(),
                 ),
               ),

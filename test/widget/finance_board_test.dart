@@ -176,12 +176,29 @@ void main() {
     expect(find.byKey(const ValueKey('finance-indicator-denominator')),
         findsOneWidget);
 
-    // 参数改动后防抖自动重算，状态提示回到「自动重算」。
+    // 参数改动后防抖自动重算；页面不再放常驻小字提示，另存为只保留图标与三个字。
     await tester.enterText(
         find.byKey(const ValueKey('finance-indicator-回看天数')), '200');
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pumpAndSettle();
-    expect(find.text('参数修改后自动重算，无需点刷新'), findsOneWidget);
+    expect(find.text('参数修改后自动重算，无需点刷新'), findsNothing);
+    expect(
+        find.byKey(const ValueKey('finance-indicator-save')), findsOneWidget);
+    expect(find.text('另存为'), findsOneWidget);
+
+    // 自制组合带结果缓存，另存后可立即从「我的组合」切回。
+    await tester.tap(find.byKey(const ValueKey('finance-indicator-save')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.byKey(const ValueKey('finance-preset-name')), '测试组合');
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('finance-indicator-presets')));
+    await tester.pumpAndSettle();
+    expect(find.text('测试组合'), findsOneWidget);
+    await tester.tap(find.text('测试组合'));
+    await tester.pumpAndSettle();
+    expect(find.text('测试组合'), findsNothing);
 
     // 切到策略回测：内置策略、资产权重与净值曲线。
     await tester.tap(find.byKey(const ValueKey('finance-tab-backtest')));
@@ -217,6 +234,18 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('股债六四').last);
     await tester.pumpAndSettle();
+    expect(
+        find.byKey(const ValueKey('finance-backtest-chart')), findsOneWidget);
+
+    // 基准可独立切换，切换后重算并更新图例。
+    final benchmarkFinder =
+        find.byKey(const ValueKey('finance-backtest-benchmark'));
+    expect(benchmarkFinder, findsOneWidget);
+    final benchmarkDropdown =
+        tester.widget<DropdownButton<String>>(benchmarkFinder);
+    benchmarkDropdown.onChanged!('1.000001');
+    await tester.pumpAndSettle();
+    expect(find.text('上证指数'), findsWidgets);
     expect(
         find.byKey(const ValueKey('finance-backtest-chart')), findsOneWidget);
   });

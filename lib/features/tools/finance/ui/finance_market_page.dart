@@ -333,7 +333,7 @@ class _FinanceMarketPageState extends State<FinanceMarketPage> {
         const SizedBox(height: 6),
         SmallHint(
           text: trf(
-            '沪深北全市场 {n} 家 · 上涨占比 {p}% · 历史仅本地每日快照（无公开历史接口）',
+            '沪深北全市场 {n} 家 · 上涨占比 {p}% · 历史仅交易日快照（内置历史 + 本地累积）',
             {'n': total, 'p': (ratio * 100).toStringAsFixed(1)},
           ),
         ),

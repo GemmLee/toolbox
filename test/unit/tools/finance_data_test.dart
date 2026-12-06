@@ -354,7 +354,7 @@ void main() {
     expect(forced.stale, isFalse);
   });
 
-  test('涨跌家数写入本地日快照并可查历史', () async {
+  test('涨跌家数写入本地交易日快照，同日覆盖内置历史', () async {
     final repo = FinanceRepository(
       source: _FakeSource(),
       now: () => DateTime(2026, 12, 4, 14, 30),
@@ -362,12 +362,24 @@ void main() {
     final breadth = await repo.breadth();
     expect(breadth.data.single.total, 5920);
     final history = await repo.breadthHistory();
-    expect(history.data, hasLength(1));
-    expect(history.data.single.up, 3000);
-    expect(history.data.single.date.length, 10);
+    expect(history.data.length, greaterThanOrEqualTo(124));
+    expect(history.data.last.date, '2026-12-04');
+    expect(history.data.last.up, 3000);
   });
 
-  test('休息日强制刷新不写入昨日涨跌家数快照', () async {
+  test('内置涨跌历史仅含 A 股交易日，休息日刷新不追加快照', () async {
+    final historyRepo = FinanceRepository(source: _FakeSource());
+    final seeded = await historyRepo.breadthHistory();
+    expect(seeded.data.length, greaterThanOrEqualTo(124));
+    expect(seeded.data.first.date, '2026-06-05');
+    expect(seeded.data.last.date, '2026-12-04');
+    expect(seeded.data.any((point) => point.date == '2026-10-01'), isFalse);
+    expect(seeded.data.any((point) => point.date == '2026-12-05'), isFalse);
+    expect(
+      seeded.data.singleWhere((point) => point.date == '2026-11-27').up,
+      5380,
+    );
+
     final repo = FinanceRepository(
       source: _FakeSource(),
       now: () => DateTime(2026, 12, 5, 10, 30), // 周六
@@ -376,7 +388,18 @@ void main() {
     expect(result.hasData, isTrue);
     expect(result.stale, isFalse);
     final history = await repo.breadthHistory();
-    expect(history.data, isEmpty);
+    expect(history.data.any((point) => point.date == '2026-12-05'), isFalse);
+    expect(history.data.last.date, '2026-12-04');
+  });
+
+  test('节假日强制刷新也不写入涨跌家数快照', () async {
+    final repo = FinanceRepository(
+      source: _FakeSource(),
+      now: () => DateTime(2026, 10, 1, 10, 30), // 国庆休市
+    );
+    await repo.breadth(force: true);
+    final history = await repo.breadthHistory();
+    expect(history.data.any((point) => point.date == '2026-10-01'), isFalse);
   });
 
   test('南方红利低波50可作为行情与回测标的', () {

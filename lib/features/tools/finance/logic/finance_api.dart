@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../../../../core/storage/local_store.dart';
+import 'finance_breadth_seed.dart';
 import 'finance_models.dart';
 
 /// 按市场交易时段的更新时间窗：早盘 / 午盘前后各留一点缓冲。
@@ -774,53 +775,100 @@ class FinanceRepository {
       encode: (value) => value.toJson(),
       force: force,
     );
-    // 只在 A 股交易日写入本地快照。休息日强制刷新拿到的是上一交易日数据，
+    // 只在真实 A 股交易日写入本地快照。休息日强制刷新拿到的是上一交易日数据，
     // 不能覆盖成「今天」的历史点。
-    if (result.hasData &&
-        !result.stale &&
-        FinanceTradingClock.isTradingDay(_now())) {
+    if (result.hasData && !result.stale) {
       await _recordBreadth(result.data.first);
     }
     return result;
   }
 
-  /// 历史只读本地快照，避免为「上涨家数历史」反复打接口。
+  /// 历史 = 内置交易日数据 + 本地逐日快照，同一天以本地快照为准。
+  /// 只读本地，避免为「上涨家数历史」反复打接口。
   Future<FinanceResult<FinanceBreadthPoint>> breadthHistory() async {
     final cached = await _read<FinanceBreadthPoint>(
       _breadthHistoryKey,
       (json) => FinanceBreadthPoint.fromJson(json),
     );
+    final local = cached?.data ?? const <FinanceBreadthPoint>[];
+    final merged = _mergeBreadthHistory(local);
+    if (merged.length != local.length || local.isEmpty) {
+      await _save(
+        _breadthHistoryKey,
+        merged.map((point) => point.toJson()).toList(growable: false),
+        merged.isEmpty ? null : dateOfPoint(merged.last.date),
+      );
+    }
     return FinanceResult<FinanceBreadthPoint>(
-      data: cached?.data ?? const <FinanceBreadthPoint>[],
+      data: merged,
       updatedAt: cached?.updatedAt,
-      asOf: cached?.asOf,
+      asOf: cached?.asOf ??
+          (merged.isEmpty ? null : dateOfPoint(merged.last.date)),
     );
   }
+
+  static List<FinanceBreadthPoint> _mergeBreadthHistory(
+    Iterable<FinanceBreadthPoint> local,
+  ) {
+    final byDate = <String, FinanceBreadthPoint>{
+      for (final point in kSeedBreadthHistory) point.date: point,
+    };
+    for (final point in local) {
+      if (point.date.isNotEmpty) byDate[point.date] = point;
+    }
+    final points = byDate.values.toList(growable: false)
+      ..sort((a, b) => a.date.compareTo(b.date));
+    // 内置 124 个交易日 + 本地累积；留足空间避免老数据被过早裁掉。
+    const max = 500;
+    return points.length > max ? points.sublist(points.length - max) : points;
+  }
+
+  /// 内置区间用真实交易日历精确判断；之后用上证日线核对，
+  /// 只有确实产生当日 K 线（或取数失败时按工作日兜底）才落历史快照。
+  Future<bool> _isTradingDate(DateTime now) async {
+    final date = _dateString(now);
+    if (date.compareTo(kSeedBreadthFirstDate) >= 0 &&
+        date.compareTo(kSeedBreadthLastDate) <= 0) {
+      return kSeedBreadthDates.contains(date);
+    }
+    if (!FinanceTradingClock.isTradingDay(now)) return false;
+    try {
+      final sh = await history('1.000001', limit: 5);
+      if (sh.hasData && sh.data.isNotEmpty) {
+        return sh.data.any((point) => point.date == date);
+      }
+    } catch (_) {
+      // 日线取不到时沿用工作日兜底。
+    }
+    return true;
+  }
+
+  static String _dateString(DateTime date) =>
+      '${date.year}-${date.month.toString().padLeft(2, '0')}-'
+      '${date.day.toString().padLeft(2, '0')}';
 
   Future<void> _recordBreadth(FinanceBreadth breadth) async {
     try {
       final now = _now();
-      final date = '${now.year}-${now.month.toString().padLeft(2, '0')}-'
-          '${now.day.toString().padLeft(2, '0')}';
+      if (!await _isTradingDate(now)) return;
+      final date = _dateString(now);
       final cached = await _read<FinanceBreadthPoint>(
         _breadthHistoryKey,
         (json) => FinanceBreadthPoint.fromJson(json),
       );
-      final points = <FinanceBreadthPoint>[
-        ...?cached?.data.where((point) => point.date != date),
+      final points = _mergeBreadthHistory(<FinanceBreadthPoint>[
+        ...?cached?.data,
         FinanceBreadthPoint(
           date: date,
           up: breadth.up,
           down: breadth.down,
           flat: breadth.flat,
         ),
-      ]..sort((a, b) => a.date.compareTo(b.date));
-      final kept =
-          points.length > 120 ? points.sublist(points.length - 120) : points;
+      ]);
       await _save(
         _breadthHistoryKey,
-        kept.map((point) => point.toJson()).toList(growable: false),
-        dateOfPoint(kept.last.date),
+        points.map((point) => point.toJson()).toList(growable: false),
+        dateOfPoint(points.last.date),
       );
     } catch (_) {
       // 快照写失败不影响本次展示。

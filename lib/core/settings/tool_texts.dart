@@ -1977,8 +1977,8 @@ const Map<String, Map<String, String>> _table = <String, Map<String, String>>{
     '平 {n}': '平 {n}',
     '沪深北全市场 {n} 家 · 上涨占比 {p}% · 历史为本地每日快照':
         '滬深北全市場 {n} 家 · 上漲占比 {p}% · 歷史為本機每日快照',
-    '沪深北全市场 {n} 家 · 上涨占比 {p}% · 历史仅本地每日快照（无公开历史接口）':
-        '滬深北全市場 {n} 家 · 上漲占比 {p}% · 歷史僅本機每日快照（無公開歷史接口）',
+    '沪深北全市场 {n} 家 · 上涨占比 {p}% · 历史仅交易日快照（内置历史 + 本地累积）':
+        '滬深北全市場 {n} 家 · 上漲占比 {p}% · 歷史僅交易日快照（內建歷史 + 本機累積）',
     '冰点': '冰點',
     '低迷': '低迷',
     '中性': '中性',
@@ -4248,8 +4248,8 @@ const Map<String, Map<String, String>> _table = <String, Map<String, String>>{
     '平 {n}': 'flat {n}',
     '沪深北全市场 {n} 家 · 上涨占比 {p}% · 历史为本地每日快照':
         'Shanghai + Shenzhen + Beijing: {n} stocks · advancing {p}% · history from local daily snapshots',
-    '沪深北全市场 {n} 家 · 上涨占比 {p}% · 历史仅本地每日快照（无公开历史接口）':
-        'Shanghai + Shenzhen + Beijing: {n} stocks · advancing {p}% · history: local snapshots only (no public history API)',
+    '沪深北全市场 {n} 家 · 上涨占比 {p}% · 历史仅交易日快照（内置历史 + 本地累积）':
+        'Shanghai + Shenzhen + Beijing: {n} stocks · advancing {p}% · history: trading-day snapshots (bundled + local)',
     '冰点': 'Frozen',
     '低迷': 'Sluggish',
     '中性': 'Neutral',

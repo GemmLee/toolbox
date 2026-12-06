@@ -182,6 +182,7 @@ class _FinanceBacktestPageState extends State<FinanceBacktestPage> {
   Map<String, double> _weights =
       Map<String, double>.of(_kStrategies.first.weights);
   String _benchmark = _kStrategies.first.benchmark;
+  bool _benchmarkManual = false;
   List<_Asset> _assets = _kDefaultAssets;
   // 只存用户自定义策略；内置策略由 _kStrategies 提供，避免下拉项重复。
   List<_Strategy> _strategies = const <_Strategy>[];
@@ -284,6 +285,7 @@ class _FinanceBacktestPageState extends State<FinanceBacktestPage> {
       }
       final benchmark = json?['benchmark']?.toString();
       if (benchmark != null && benchmark.isNotEmpty) _benchmark = benchmark;
+      _benchmarkManual = json?['benchmarkManual'] == true;
     } catch (_) {
       // 偏好损坏时沿用内置策略。
     }
@@ -297,6 +299,7 @@ class _FinanceBacktestPageState extends State<FinanceBacktestPage> {
           'weights': _weights,
           'strategyId': _strategyId,
           'benchmark': _benchmark,
+          'benchmarkManual': _benchmarkManual,
           'range': _range,
         }),
         LocalStore.writeMap(_strategiesKey, <String, dynamic>{
@@ -318,7 +321,8 @@ class _FinanceBacktestPageState extends State<FinanceBacktestPage> {
         setState(() {
           _strategyId = id;
           _weights = Map<String, double>.of(item.weights);
-          _benchmark = item.benchmark;
+          // 用户手动选过基准后，切换策略只改权重，不再覆盖基准。
+          if (!_benchmarkManual) _benchmark = item.benchmark;
           for (final assetId in _weights.keys) {
             if (_assets.any((asset) => asset.id == assetId)) continue;
             final found = _kAssets.where((asset) => asset.id == assetId);
@@ -362,6 +366,17 @@ class _FinanceBacktestPageState extends State<FinanceBacktestPage> {
   Future<void> _changeRange(String value) async {
     if (value == _range || !_kRanges.containsKey(value)) return;
     setState(() => _range = value);
+    await _saveState();
+    await _run();
+  }
+
+  Future<void> _changeBenchmark(String? value) async {
+    FocusScope.of(context).unfocus();
+    if (value == null || value == _benchmark) return;
+    setState(() {
+      _benchmark = value;
+      _benchmarkManual = true;
+    });
     await _saveState();
     await _run();
   }
@@ -577,6 +592,57 @@ class _FinanceBacktestPageState extends State<FinanceBacktestPage> {
                   ),
                 ],
               ),
+              const SizedBox(height: 6),
+              Row(
+                children: <Widget>[
+                  SmallHint(text: tr('基准')),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Container(
+                      height: 32,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context)
+                            .colorScheme
+                            .surfaceContainerLowest,
+                        border: Border.all(
+                          color: Theme.of(context).colorScheme.outlineVariant,
+                        ),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<String>(
+                          key: const ValueKey('finance-backtest-benchmark'),
+                          borderRadius: BorderRadius.circular(12),
+                          value: kFinanceInstruments
+                                  .any((i) => i.secid == _benchmark)
+                              ? _benchmark
+                              : kFinanceInstruments.first.secid,
+                          isDense: true,
+                          isExpanded: true,
+                          itemHeight: 48,
+                          menuMaxHeight: 260,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: Theme.of(context).colorScheme.onSurface,
+                          ),
+                          items: <DropdownMenuItem<String>>[
+                            for (final instrument in kFinanceInstruments)
+                              DropdownMenuItem<String>(
+                                value: instrument.secid,
+                                child: Text(
+                                  tr(instrument.name),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                          ],
+                          onChanged: _changeBenchmark,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ],
           ),
           const SizedBox(height: 10),
@@ -708,6 +774,9 @@ class _FinanceBacktestPageState extends State<FinanceBacktestPage> {
   }
 
   String _benchmarkName() {
+    for (final instrument in kFinanceInstruments) {
+      if (instrument.secid == _benchmark) return instrument.name;
+    }
     for (final asset in _assets) {
       if (asset.secid == _benchmark) return asset.name;
     }
