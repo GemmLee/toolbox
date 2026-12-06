@@ -309,13 +309,21 @@ const Map<String, Map<String, String>> _table = <String, Map<String, String>>{
     '设置': '設定',
     '导入题库': '匯入題庫',
     'Excel 导入': 'Excel 匯入',
+    '表格导入': '試算表匯入',
     '支持 .xls / .xlsx / .xlsm 表格': '支援 .xls / .xlsx / .xlsm 試算表',
+    '支持 .xls / .xlsx / .xlsm / .csv / .tsv 表格':
+        '支援 .xls / .xlsx / .xlsm / .csv / .tsv 試算表',
+    '选择表格文件': '選擇試算表檔案',
     '刷题助手导入': '刷題助手匯入',
     '把每行一题的表格转成题库，确认后写入题库': '將每列一題的試算表轉成題庫，確認後寫入題庫',
     '按表格导入失败：{e}，已打开文字阅读器': '依試算表匯入失敗：{e}，已開啟文字閱讀器',
     '读取 xls 失败：{e}': '讀取 xls 失敗：{e}',
     '支持 .json / .xlsx': '支援 .json / .xlsx',
+    '支持 .json / .xls / .xlsx / .csv / .tsv':
+        '支援 .json / .xls / .xlsx / .csv / .tsv',
     '支持 .json 题库文件与 .xlsx 表格（每行一题）': '支援 .json 題庫檔與 .xlsx 試算表（每列一題）',
+    '支持 .json 题库文件与表格（.xls / .xlsx / .xlsm / .csv / .tsv，每行一题）':
+        '支援 .json 題庫檔與試算表（.xls / .xlsx / .xlsm / .csv / .tsv，每列一題）',
     '也可把 Word / 文本交给内置「题库转换」技能转成题库': '也可把 Word / 文字交給內建「題庫轉換」技能轉成題庫',
     '支持 .json 题库文件 / .xlsx 表格': '支援 .json 題庫檔 / .xlsx 試算表',
     '支持 .xlsx 表格文件': '支援 .xlsx 試算表檔案',
@@ -331,6 +339,8 @@ const Map<String, Map<String, String>> _table = <String, Map<String, String>>{
     '单选题有多个答案，已跳过': '單選題有多個答案，已略過',
     '缺少选项，已跳过': '缺少選項，已略過',
     '不是有效的表格文件（仅支持 xls / xlsx / xlsm）': '不是有效的試算表檔案（僅支援 xls / xlsx / xlsm）',
+    '不是有效的表格文件（仅支持 xls / xlsx / xlsm / csv / tsv）':
+        '不是有效的試算表檔案（僅支援 xls / xlsx / xlsm / csv / tsv）',
     'Excel 中没有工作表': 'Excel 中沒有工作表',
     'Excel 中没有数据': 'Excel 中沒有資料',
     '转换失败：{e}': '轉換失敗：{e}',
@@ -1540,6 +1550,8 @@ const Map<String, Map<String, String>> _table = <String, Map<String, String>>{
     '题库长什么样': '題庫長什麼樣',
     '支持 .json 与 .xlsx 两种文件。\n.json：根节点含 version、bankName、questions，每题写 type、stem、options、answer，判断题不写 options（App 自动补「正确 / 错误」）。\n.xlsx：每行一题，列依次为 题型（可省略）| 题干 | 选项A | 选项B | … | 空一列 | 答案 | 解析（可省略）；选项后空一列写答案，有表头自动跳过；不写题型时自动判断，重复题自动去重。':
         '支援 .json 與 .xlsx 兩種檔案。\n.json：根節點含 version、bankName、questions，每題寫 type、stem、options、answer，判斷題不寫 options（App 自動補「正確 / 錯誤」）。\n.xlsx：每列一題，各欄依序為 題型（可省略）| 題幹 | 選項 A | 選項 B | … | 空一欄 | 答案 | 解析（可省略）；選項後空一欄寫答案，有表頭會自動略過；不寫題型時自動判斷，重複題自動去重。',
+    '支持 .json 与表格（.xls / .xlsx / .xlsm / .csv / .tsv）。\n.json：根节点含 version、bankName、questions，每题写 type、stem、options、answer，判断题不写 options（App 自动补「正确 / 错误」）。\n表格：每行一题；有表头时按列名识别题干/答案/选项（列顺序不限，多个选项可同格用竖线分隔），无表头时按「题干→选项→空列→答案」；重复题自动去重。':
+        '支援 .json 與試算表（.xls / .xlsx / .xlsm / .csv / .tsv）。\n.json：根節點含 version、bankName、questions，每題寫 type、stem、options、answer，判斷題不寫 options（App 自動補「正確 / 錯誤」）。\n試算表：每列一題；有表頭時按欄名識別題幹/答案/選項（欄順序不限，多個選項可同格用豎線分隔），無表頭時按「題幹→選項→空欄→答案」；重複題自動去重。',
     '方式一：内置 AI 导入': '方式一：內建 AI 匯入',
     '在「用户 → AI 配置」填好 API key 与模型，再到「刷题 → 导入题库 → AI 导入」选 Word / Excel / txt / md 等资料，内置「题库转换」技能转成题库后确认入库。':
         '在「使用者 → AI 配置」填好 API key 與模型，再到「刷題 → 匯入題庫 → AI 匯入」選 Word / Excel / txt / md 等資料，內建「題庫轉換」技能轉成題庫後確認入庫。',
@@ -1555,6 +1567,8 @@ const Map<String, Map<String, String>> _table = <String, Map<String, String>>{
     '在刷题助手里导入': '在刷題助手裡匯入',
     '「刷题 → 导入题库」，从手机或存储空间选 .json / .xlsx 文件，自动识别格式并预览题数与校验提示，确认后写入题库。':
         '「刷題 → 匯入題庫」，從手機或儲存空間選 .json / .xlsx 檔案，自動識別格式並預覽題數與校驗提示，確認後寫入題庫。',
+    '「刷题 → 导入题库」，从手机或存储空间选 .json / .xls / .xlsx / .xlsm / .csv / .tsv 文件，自动识别格式并预览题数与校验提示，确认后写入题库。':
+        '「刷題 → 匯入題庫」，從手機或儲存空間選 .json / .xls / .xlsx / .xlsm / .csv / .tsv 檔案，自動識別格式並預覽題數與校驗提示，確認後寫入題庫。',
     '导入后检查': '匯入後檢查',
     '回到「刷题」首页能看到新题库，可拖动调整顺序、导出 JSON / Excel 备份；三种搜题都只从已导入的题库里匹配答案。':
         '回到「刷題」首頁能看到新題庫，可拖曳調整順序、匯出 JSON / Excel 備份；三種搜題都只從已匯入的題庫裡匹配答案。',
@@ -1963,6 +1977,11 @@ const Map<String, Map<String, String>> _table = <String, Map<String, String>>{
     '上涨空心': '上漲空心',
     '下跌空心': '下跌空心',
     '涨跌配色对调': '漲跌配色對調',
+    '看涨': '看漲',
+    '看跌': '看跌',
+    '空心': '空心',
+    '实心': '實心',
+    '选择颜色': '選擇顏色',
     '拖动模式': '拖動模式',
     '退出拖动': '退出拖動',
     '上证指数': '上證指數',
@@ -2448,7 +2467,11 @@ const Map<String, Map<String, String>> _table = <String, Map<String, String>>{
     '设置': 'Settings',
     '导入题库': 'Import bank',
     'Excel 导入': 'Excel import',
+    '表格导入': 'Sheet import',
     '支持 .xls / .xlsx / .xlsm 表格': 'Supports .xls / .xlsx / .xlsm sheets',
+    '支持 .xls / .xlsx / .xlsm / .csv / .tsv 表格':
+        'Supports .xls / .xlsx / .xlsm / .csv / .tsv sheets',
+    '选择表格文件': 'Choose sheet file',
     '刷题助手导入': 'Import via Quiz Helper',
     '把每行一题的表格转成题库，确认后写入题库':
         'Convert a one-question-per-row sheet into a bank, then confirm to save',
@@ -2456,8 +2479,12 @@ const Map<String, Map<String, String>> _table = <String, Map<String, String>>{
         'Sheet import failed: {e}; opened the text reader instead',
     '读取 xls 失败：{e}': 'Failed to read xls: {e}',
     '支持 .json / .xlsx': 'Supports .json / .xlsx',
+    '支持 .json / .xls / .xlsx / .csv / .tsv':
+        'Supports .json / .xls / .xlsx / .csv / .tsv',
     '支持 .json 题库文件与 .xlsx 表格（每行一题）':
         'Supports .json bank files and .xlsx sheets (one question per row)',
+    '支持 .json 题库文件与表格（.xls / .xlsx / .xlsm / .csv / .tsv，每行一题）':
+        'Supports .json banks and sheets (.xls / .xlsx / .xlsm / .csv / .tsv, one question per row)',
     '也可把 Word / 文本交给内置「题库转换」技能转成题库':
         'You can also turn Word / text into a bank with the built-in converter skill',
     '支持 .json 题库文件 / .xlsx 表格': 'Supports .json bank files / .xlsx sheets',
@@ -2476,6 +2503,8 @@ const Map<String, Map<String, String>> _table = <String, Map<String, String>>{
     '缺少选项，已跳过': 'Missing options, skipped',
     '不是有效的表格文件（仅支持 xls / xlsx / xlsm）':
         'Not a valid spreadsheet (only xls / xlsx / xlsm are supported)',
+    '不是有效的表格文件（仅支持 xls / xlsx / xlsm / csv / tsv）':
+        'Not a valid sheet (only xls / xlsx / xlsm / csv / tsv are supported)',
     'Excel 中没有工作表': 'No worksheet in Excel file',
     'Excel 中没有数据': 'No data in Excel file',
     '转换失败：{e}': 'Conversion failed: {e}',
@@ -3791,6 +3820,8 @@ const Map<String, Map<String, String>> _table = <String, Map<String, String>>{
     '题库长什么样': 'What a bank file looks like',
     '支持 .json 与 .xlsx 两种文件。\n.json：根节点含 version、bankName、questions，每题写 type、stem、options、answer，判断题不写 options（App 自动补「正确 / 错误」）。\n.xlsx：每行一题，列依次为 题型（可省略）| 题干 | 选项A | 选项B | … | 空一列 | 答案 | 解析（可省略）；选项后空一列写答案，有表头自动跳过；不写题型时自动判断，重复题自动去重。':
         'Two file formats are supported.\n.json: the root has version, bankName, questions; each question has type, stem, options, answer; true/false questions omit options (the app adds True / False).\n.xlsx: one question per row, columns in order: type (optional) | stem | option A | option B | … | one empty column | answer | analysis (optional). Leave one empty column after the options before the answer; a header row is skipped automatically. Without a type column the app infers the type, and duplicate questions are deduplicated.',
+    '支持 .json 与表格（.xls / .xlsx / .xlsm / .csv / .tsv）。\n.json：根节点含 version、bankName、questions，每题写 type、stem、options、answer，判断题不写 options（App 自动补「正确 / 错误」）。\n表格：每行一题；有表头时按列名识别题干/答案/选项（列顺序不限，多个选项可同格用竖线分隔），无表头时按「题干→选项→空列→答案」；重复题自动去重。':
+        'Supports .json and sheets (.xls / .xlsx / .xlsm / .csv / .tsv).\n.json: the root has version, bankName, questions; each question has type, stem, options, answer; true/false questions omit options (the app adds True / False).\nSheets: one question per row. With a header row, columns are matched by name in any order; several options may share one cell separated by "|". Without a header: stem → options → empty column → answer. Duplicates are deduplicated.',
     '方式一：内置 AI 导入': 'Option 1: built-in AI import',
     '在「用户 → AI 配置」填好 API key 与模型，再到「刷题 → 导入题库 → AI 导入」选 Word / Excel / txt / md 等资料，内置「题库转换」技能转成题库后确认入库。':
         'Add your API key and model in User → AI settings, then go to Quiz → Import bank → AI import and pick a Word / Excel / txt / md source. The built-in converter turns it into a bank; confirm to import.',
@@ -3806,6 +3837,8 @@ const Map<String, Map<String, String>> _table = <String, Map<String, String>>{
     '在刷题助手里导入': 'Import it in Quiz Assistant',
     '「刷题 → 导入题库」，从手机或存储空间选 .json / .xlsx 文件，自动识别格式并预览题数与校验提示，确认后写入题库。':
         'Quiz → Import bank, pick a .json / .xlsx file from your device or Storage. The format is detected automatically; review the question count and validation notes, then confirm.',
+    '「刷题 → 导入题库」，从手机或存储空间选 .json / .xls / .xlsx / .xlsm / .csv / .tsv 文件，自动识别格式并预览题数与校验提示，确认后写入题库。':
+        'Quiz → Import bank, pick a .json / .xls / .xlsx / .xlsm / .csv / .tsv file from your device or Storage. The format is detected automatically; review the question count and validation notes, then confirm.',
     '导入后检查': 'Check after importing',
     '回到「刷题」首页能看到新题库，可拖动调整顺序、导出 JSON / Excel 备份；三种搜题都只从已导入的题库里匹配答案。':
         'The new bank appears on the Quiz home page; drag to reorder, export JSON / Excel backups. All three search modes only match against imported banks.',
@@ -4253,6 +4286,11 @@ const Map<String, Map<String, String>> _table = <String, Map<String, String>>{
     '上涨空心': 'Hollow up',
     '下跌空心': 'Hollow down',
     '涨跌配色对调': 'Swap up/down colors',
+    '看涨': 'Up',
+    '看跌': 'Down',
+    '空心': 'Hollow',
+    '实心': 'Solid',
+    '选择颜色': 'Choose color',
     '拖动模式': 'Pan mode',
     '退出拖动': 'Exit pan mode',
     '上证指数': 'SSE Composite',

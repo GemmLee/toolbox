@@ -507,7 +507,8 @@ class QuizExcelImporter {
     try {
       archive = ZipDecoder().decodeBytes(bytes);
     } catch (_) {
-      throw ExcelImportException(tr('不是有效的表格文件（仅支持 xls / xlsx / xlsm）'));
+      throw ExcelImportException(
+          tr('不是有效的表格文件（仅支持 xls / xlsx / xlsm / csv / tsv）'));
     }
 
     final shared = <String>[];

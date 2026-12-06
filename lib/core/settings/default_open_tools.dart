@@ -11,7 +11,7 @@ enum DefaultOpenAction {
   /// 当作题库 JSON 校验并进入导入预览。
   quizBank,
 
-  /// 当作 Excel 表格转换成题库，再进入导入预览。
+  /// 当作表格（Excel / CSV / TSV）转换成题库，再进入导入预览。
   excel,
 }
 
@@ -42,7 +42,7 @@ class DefaultOpenRule {
 const List<DefaultOpenRule> kDefaultOpenRules = <DefaultOpenRule>[
   DefaultOpenRule(
     id: 'excel',
-    extensions: <String>['xls', 'xlsx', 'xlsm'],
+    extensions: <String>['xls', 'xlsx', 'xlsm', 'csv', 'tsv'],
     actions: <DefaultOpenAction>[
       DefaultOpenAction.excel,
       DefaultOpenAction.reader,
@@ -77,8 +77,6 @@ const List<DefaultOpenRule> kDefaultOpenRules = <DefaultOpenRule>[
       'txt',
       'text',
       'log',
-      'csv',
-      'tsv',
       'xml',
       'yaml',
       'yml',

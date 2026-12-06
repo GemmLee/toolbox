@@ -121,7 +121,7 @@ class FileImportBridge extends ChangeNotifier {
         return null;
       }
       // 按「用户 → 默认打开工具」的设置决定动作与归档目录：题库 JSON 与
-      // Excel 表格都走刷题助手目录，其余仍放文字阅读器目录。
+      // 表格（Excel / CSV / TSV）都走刷题助手目录，其余仍放文字阅读器目录。
       final action =
           SettingsController.instance.defaultOpenActionFor(displayName);
       final category = action == DefaultOpenAction.quizBank ||

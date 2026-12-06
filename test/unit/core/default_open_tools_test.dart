@@ -35,7 +35,8 @@ void main() {
       expect(extensionOf('note'), '');
       expect(ruleForFileName('a.json')!.id, 'json');
       expect(ruleForFileName('a.md')!.id, 'markdown');
-      expect(ruleForFileName('a.csv')!.id, 'text');
+      expect(ruleForFileName('a.csv')!.id, 'excel');
+      expect(ruleForFileName('a.tsv')!.id, 'excel');
       expect(ruleForFileName('a.xls')!.id, 'excel');
       expect(ruleForFileName('a.XLSX')!.id, 'excel');
       expect(ruleForFileName('a.xlsm')!.id, 'excel');
@@ -50,6 +51,8 @@ void main() {
     test('Excel 默认交给刷题助手，json 两个动作，md 与 txt 只有阅读器', () {
       expect(ruleForFileName('a.xls')!.actions, hasLength(2));
       expect(ruleForFileName('a.xls')!.defaultAction, DefaultOpenAction.excel);
+      expect(ruleForFileName('a.csv')!.defaultAction, DefaultOpenAction.excel);
+      expect(ruleForFileName('a.tsv')!.defaultAction, DefaultOpenAction.excel);
       expect(ruleForFileName('a.json')!.actions, hasLength(2));
       expect(ruleForFileName('a.md')!.actions,
           <DefaultOpenAction>[DefaultOpenAction.reader]);

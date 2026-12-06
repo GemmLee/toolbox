@@ -158,7 +158,7 @@ void main() {
     expect(find.text('可选：设置默认打开工具'), findsOneWidget);
     expect(find.text('在刷题助手里导入'), findsOneWidget);
     expect(find.textContaining('version、bankName'), findsOneWidget);
-    expect(find.textContaining('.xlsx：每行一题'), findsOneWidget);
+    expect(find.textContaining('表格：每行一题'), findsOneWidget);
     // 导入题库章节排在使用前准备之前（章节很长，按 children 顺序断言，
     // 不依赖两块同时在视口里）。
     final children = (tester

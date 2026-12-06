@@ -10,6 +10,11 @@ import '../logic/finance_models.dart';
 /// A 股口径：红涨绿跌。
 const Color _upColor = Color(0xFFD93B48);
 const Color _downColor = Color(0xFF2E9E5B);
+const Color _difColor = Color(0xFFF5B400);
+const Color _deaColor = Color(0xFF3D8BFD);
+const Color _kColor = Color(0xFFF5B400);
+const Color _dColor = Color(0xFF3D8BFD);
+const Color _jColor = Color(0xFFB06BE8);
 
 /// 图表显示的指标与 K 线样式，用户可在图表页里简单设置。
 class FinanceChartSettings {
@@ -28,6 +33,8 @@ class FinanceChartSettings {
     this.hollowUp = false,
     this.hollowDown = false,
     this.swapColors = false,
+    this.upColorValue,
+    this.downColorValue,
   });
 
   static const String key = 'finance_chart_display_v1';
@@ -46,6 +53,8 @@ class FinanceChartSettings {
   final bool hollowUp;
   final bool hollowDown;
   final bool swapColors;
+  final int? upColorValue;
+  final int? downColorValue;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'maPeriods': maPeriods,
@@ -62,6 +71,8 @@ class FinanceChartSettings {
         'hollowUp': hollowUp,
         'hollowDown': hollowDown,
         'swapColors': swapColors,
+        'upColor': upColorValue,
+        'downColor': downColorValue,
       };
 
   static int _int(dynamic value, int fallback) =>
@@ -91,6 +102,11 @@ class FinanceChartSettings {
         hollowUp: json['hollowUp'] == true,
         hollowDown: json['hollowDown'] == true,
         swapColors: json['swapColors'] == true,
+        upColorValue:
+            json['upColor'] is num ? (json['upColor'] as num).toInt() : null,
+        downColorValue: json['downColor'] is num
+            ? (json['downColor'] as num).toInt()
+            : null,
       );
 
   static Future<FinanceChartSettings> load() async {
@@ -111,8 +127,11 @@ class FinanceChartSettings {
     }
   }
 
-  Color get upColor => swapColors ? _downColor : _upColor;
-  Color get downColor => swapColors ? _upColor : _downColor;
+  /// 老偏好只有 swapColors，新偏好直接记住用户挑选的颜色。
+  Color get upColor =>
+      Color(upColorValue ?? (swapColors ? _downColor.value : _upColor.value));
+  Color get downColor =>
+      Color(downColorValue ?? (swapColors ? _upColor.value : _downColor.value));
 }
 
 /// K 线横轴只保留月日，省去年份。
@@ -776,6 +795,8 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
   FinanceChartSettings _settings = const FinanceChartSettings();
   double? _visibleHigh;
   double? _visibleLow;
+  int _windowStart = 0;
+  int _windowEnd = 0;
   bool _loading = true;
   bool _stale = false;
   DateTime? _asOf;
@@ -824,12 +845,16 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
         <String, int>{'day': 101, 'week': 102, 'month': 103}[_mode] ?? 101;
     final result = await widget.repository.history(
       widget.instrument.secid,
-      limit: 120,
+      limit: 500,
       klt: klt,
       force: force,
     );
     if (!mounted) return;
     setState(() {
+      _windowStart = 0;
+      _windowEnd = 0;
+      _visibleHigh = null;
+      _visibleLow = null;
       _history = result.data;
       _stale = result.stale;
       _asOf = result.asOf;
@@ -1002,11 +1027,9 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
       );
     }
     final closes = _history.map((p) => p.close).toList(growable: false);
-    final maColors = <Color>[
-      const Color(0xFFF5B400),
-      const Color(0xFF3D8BFD),
-      const Color(0xFFB06BE8),
-    ];
+    final visibleCloses = _inWindow(closes);
+    final visibleHistory = _inWindow(_history);
+    final maColors = <Color>[_difColor, _deaColor, _jColor];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -1036,13 +1059,22 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
                 _visibleLow = low;
               });
             },
+            onWindowChanged: (start, end) {
+              if (start == _windowStart && end == _windowEnd) return;
+              if (mounted) {
+                setState(() {
+                  _windowStart = start;
+                  _windowEnd = end;
+                });
+              }
+            },
           ),
         ),
         if (_settings.showMacd) ...<Widget>[
           const SizedBox(height: 4),
           _macdPane(
             macd(
-              closes,
+              visibleCloses,
               fast: _settings.macdFast,
               slow: _settings.macdSlow,
               signal: _settings.macdSignal,
@@ -1054,7 +1086,7 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
           const SizedBox(height: 4),
           _kdjPane(
             kdj(
-              _history,
+              visibleHistory,
               n: _settings.kdjN,
               m1: _settings.kdjM1,
               m2: _settings.kdjM2,
@@ -1063,6 +1095,14 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
         ],
       ],
     );
+  }
+
+  /// 副图指标跟随主图的缩放/拖动窗口，未窗口化时返回全序列。
+  List<T> _inWindow<T>(List<T> source) {
+    if (_windowEnd <= _windowStart || source.isEmpty) return source;
+    final end = _windowEnd.clamp(0, source.length);
+    final start = _windowStart.clamp(0, end);
+    return end > start ? source.sublist(start, end) : source;
   }
 
   Widget _rangeRow(double? high, double? low) => Padding(
@@ -1077,60 +1117,107 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
         ),
       );
 
-  Widget _macdPane(List<MacdPoint> values, String label) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Text(label,
-              style: TextStyle(
-                  fontSize: 10,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant)),
-          SizedBox(
-            height: 70,
-            child: CustomPaint(
-              size: Size.infinite,
-              painter: _MacdPainter(
-                values: values,
-                label: label,
-                upColor: _settings.upColor,
-                downColor: _settings.downColor,
-                difColor: const Color(0xFFF5B400),
-                deaColor: const Color(0xFF3D8BFD),
-                gridColor: Theme.of(context)
-                    .colorScheme
-                    .outlineVariant
-                    .withOpacity(0.45),
-                labelColor: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
+  Widget _macdPane(List<MacdPoint> values, String label) {
+    final last = values.isEmpty ? null : values.last;
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            Text(label,
+                style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    color: theme.colorScheme.onSurfaceVariant)),
+            const SizedBox(width: 8),
+            if (last != null) ...<Widget>[
+              _metric(tr('MACD'), last.histogram.toStringAsFixed(2),
+                  theme.colorScheme.onSurfaceVariant),
+              const SizedBox(width: 8),
+              _metric('DIFF', last.dif.toStringAsFixed(2), _difColor),
+              const SizedBox(width: 8),
+              _metric('DEA', last.dea.toStringAsFixed(2), _deaColor),
+            ],
+          ],
+        ),
+        const SizedBox(height: 2),
+        SizedBox(
+          height: 62,
+          child: CustomPaint(
+            size: Size.infinite,
+            painter: _MacdPainter(
+              values: values,
+              upColor: _settings.upColor,
+              downColor: _settings.downColor,
+              difColor: _difColor,
+              deaColor: _deaColor,
+              gridColor: theme.colorScheme.outlineVariant.withOpacity(0.45),
             ),
           ),
-        ],
-      );
+        ),
+      ],
+    );
+  }
 
-  Widget _kdjPane(List<KdjPoint> values) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Text('KDJ',
-              style: TextStyle(
-                  fontSize: 10,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant)),
-          SizedBox(
-            height: 70,
-            child: CustomPaint(
-              size: Size.infinite,
-              painter: _KdjPainter(
-                values: values,
-                kColor: const Color(0xFFF5B400),
-                dColor: const Color(0xFF3D8BFD),
-                jColor: const Color(0xFFB06BE8),
-                gridColor: Theme.of(context)
-                    .colorScheme
-                    .outlineVariant
-                    .withOpacity(0.45),
-                labelColor: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
+  Widget _kdjPane(List<KdjPoint> values) {
+    final last = values.isEmpty ? null : values.last;
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            Text('KDJ',
+                style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    color: theme.colorScheme.onSurfaceVariant)),
+            const SizedBox(width: 8),
+            if (last != null) ...<Widget>[
+              _metric('K', last.k.toStringAsFixed(1), _kColor),
+              const SizedBox(width: 8),
+              _metric('D', last.d.toStringAsFixed(1), _dColor),
+              const SizedBox(width: 8),
+              _metric('J', last.j.toStringAsFixed(1), _jColor),
+            ],
+          ],
+        ),
+        const SizedBox(height: 2),
+        SizedBox(
+          height: 62,
+          child: CustomPaint(
+            size: Size.infinite,
+            painter: _KdjPainter(
+              values: values,
+              kColor: _kColor,
+              dColor: _dColor,
+              jColor: _jColor,
+              gridColor: theme.colorScheme.outlineVariant.withOpacity(0.45),
             ),
           ),
-        ],
+        ),
+      ],
+    );
+  }
+
+  Widget _metric(String name, String value, Color color) => RichText(
+        key: ValueKey('finance-metric-$name'),
+        text: TextSpan(
+          children: <TextSpan>[
+            TextSpan(
+              text: '$name: ',
+              style: TextStyle(
+                  fontSize: 9.5,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant),
+            ),
+            TextSpan(
+              text: value,
+              style: TextStyle(
+                  fontSize: 9.5, color: color, fontWeight: FontWeight.w600),
+            ),
+          ],
+        ),
       );
 
   static String _lastFive(String value) =>
@@ -1153,12 +1240,14 @@ class FinanceCandleChart extends StatefulWidget {
     this.showVolume = true,
     this.settings = const FinanceChartSettings(),
     this.onRangeChanged,
+    this.onWindowChanged,
   });
 
   final List<FinanceHistoryPoint> points;
   final bool showVolume;
   final FinanceChartSettings settings;
   final void Function(double high, double low)? onRangeChanged;
+  final void Function(int start, int end)? onWindowChanged;
 
   @override
   State<FinanceCandleChart> createState() => _FinanceCandleChartState();
@@ -1166,13 +1255,13 @@ class FinanceCandleChart extends StatefulWidget {
 
 class _FinanceCandleChartState extends State<FinanceCandleChart> {
   static const int _minVisible = 12;
-  static const int _maxVisible = 250;
+  static const int _maxVisible = 500;
   int? _selected;
-  int _visible = 60;
+  int _visible = 120;
   int _end = 0; // 可见窗口右端（不含）；0 表示最新一根
   bool _scaling = false; // 缩放中，冻结横滑；拖动模式则由手掌按钮切换
   bool _dragMode = false;
-  int _scaleStartVisible = 60;
+  int _scaleStartVisible = 120;
 
   int get _length => widget.points.length;
   int get _effectiveEnd => _end <= 0 ? _length : _end.clamp(1, _length);
@@ -1189,16 +1278,27 @@ class _FinanceCandleChartState extends State<FinanceCandleChart> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _reportRange());
   }
 
+  @override
+  void didUpdateWidget(covariant FinanceCandleChart oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.points != widget.points) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _reportRange());
+    }
+  }
+
   void _reportRange() {
     final window = _window;
-    if (window.isEmpty || widget.onRangeChanged == null) return;
-    var high = window.first.high;
-    var low = window.first.low;
-    for (final point in window) {
-      if (point.high > high) high = point.high;
-      if (point.low < low) low = point.low;
+    if (window.isEmpty) return;
+    if (widget.onRangeChanged != null) {
+      var high = window.first.high;
+      var low = window.first.low;
+      for (final point in window) {
+        if (point.high > high) high = point.high;
+        if (point.low < low) low = point.low;
+      }
+      widget.onRangeChanged!(high, low);
     }
-    widget.onRangeChanged!(high, low);
+    widget.onWindowChanged?.call(_start, _effectiveEnd);
   }
 
   void _selectFromDx(double dx, double width) {
@@ -1240,7 +1340,10 @@ class _FinanceCandleChartState extends State<FinanceCandleChart> {
         details.horizontalScale > 0 ? details.horizontalScale : details.scale;
     if (ratio <= 0) return;
     final next = _clampVisible((_scaleStartVisible / ratio).round());
-    if (next != _visible) setState(() => _visible = next);
+    if (next != _visible) {
+      setState(() => _visible = next);
+      _reportRange();
+    }
   }
 
   void _onScaleEnd(ScaleEndDetails _) {
@@ -1271,7 +1374,6 @@ class _FinanceCandleChartState extends State<FinanceCandleChart> {
         _selected != null && _selected! >= _start && _selected! < _effectiveEnd
             ? _selected
             : (window.isEmpty ? null : _effectiveEnd - 1);
-    final point = selected == null ? null : widget.points[selected];
 
     // 均线基于全序列计算再取当前窗口，避免缩放时 MA 抖动。
     final closes = widget.points.map((p) => p.close).toList(growable: false);
@@ -1365,24 +1467,13 @@ class _FinanceCandleChartState extends State<FinanceCandleChart> {
                         theme.colorScheme.outlineVariant.withOpacity(0.45),
                     labelColor: theme.colorScheme.onSurfaceVariant,
                     crossColor: theme.colorScheme.onSurface.withOpacity(0.45),
+                    surfaceColor: theme.colorScheme.surface.withOpacity(0.86),
                   ),
                 ),
               );
             },
           ),
         ),
-        if (point != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 2, left: 8),
-            child: Text(
-              '${point.date}  开 ${point.open.toStringAsFixed(2)}  '
-              '高 ${point.high.toStringAsFixed(2)}  '
-              '低 ${point.low.toStringAsFixed(2)}  '
-              '收 ${point.close.toStringAsFixed(2)}',
-              style: TextStyle(
-                  fontSize: 10.5, color: theme.colorScheme.onSurfaceVariant),
-            ),
-          ),
       ],
     );
   }
@@ -1485,6 +1576,34 @@ class _LinePainter extends CustomPainter {
     _drawPath(canvas, x, y, average, gridColor, 1.0);
     // 分时线以昨收（0 轴）为界：上方红、下方绿。
     _drawBaselineSplit(canvas, x, y, points);
+    if (points.isNotEmpty) {
+      var highIndex = 0;
+      var lowIndex = 0;
+      for (var i = 1; i < points.length; i++) {
+        if (points[i] > points[highIndex]) highIndex = i;
+        if (points[i] < points[lowIndex]) lowIndex = i;
+      }
+      _drawExtremeAnnotation(
+        canvas,
+        Offset(x(highIndex), y(points[highIndex])),
+        points[highIndex].toStringAsFixed(2),
+        labelColor,
+        left,
+        left + w,
+        top,
+        top + priceH,
+      );
+      _drawExtremeAnnotation(
+        canvas,
+        Offset(x(lowIndex), y(points[lowIndex])),
+        points[lowIndex].toStringAsFixed(2),
+        labelColor,
+        left,
+        left + w,
+        top,
+        top + priceH,
+      );
+    }
     _text(canvas, Offset(left, size.height - 14), firstLabel, labelColor, 9);
     _text(canvas, Offset(left + w - lastLabel.length * 5.2, size.height - 14),
         lastLabel, labelColor, 9);
@@ -1574,23 +1693,19 @@ class _LinePainter extends CustomPainter {
 class _MacdPainter extends CustomPainter {
   _MacdPainter({
     required this.values,
-    required this.label,
     required this.upColor,
     required this.downColor,
     required this.difColor,
     required this.deaColor,
     required this.gridColor,
-    required this.labelColor,
   });
 
   final List<MacdPoint> values;
-  final String label;
   final Color upColor;
   final Color downColor;
   final Color difColor;
   final Color deaColor;
   final Color gridColor;
-  final Color labelColor;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1625,8 +1740,6 @@ class _MacdPainter extends CustomPainter {
         Paint()..color = gridColor,
       );
     }
-    _text(canvas, const Offset(10, 0), label, labelColor, 9);
-
     for (var i = 0; i < values.length; i++) {
       final value = values[i].histogram / 2;
       final base = zeroY;
@@ -1662,14 +1775,15 @@ class _MacdPainter extends CustomPainter {
 
     line((point) => point.dif, difColor);
     line((point) => point.dea, deaColor);
-    _text(canvas, Offset(left + w + 5, y(values.last.dif) - 6),
-        values.last.dif.toStringAsFixed(2), difColor, 9);
-    _text(canvas, Offset(left + w + 5, y(values.last.dea) - 6),
-        values.last.dea.toStringAsFixed(2), deaColor, 9);
   }
 
   @override
-  bool shouldRepaint(_MacdPainter old) => old.values != values;
+  bool shouldRepaint(_MacdPainter old) =>
+      old.values != values ||
+      old.upColor != upColor ||
+      old.downColor != downColor ||
+      old.difColor != difColor ||
+      old.deaColor != deaColor;
 }
 
 class _KdjPainter extends CustomPainter {
@@ -1679,7 +1793,6 @@ class _KdjPainter extends CustomPainter {
     required this.dColor,
     required this.jColor,
     required this.gridColor,
-    required this.labelColor,
   });
 
   final List<KdjPoint> values;
@@ -1687,7 +1800,6 @@ class _KdjPainter extends CustomPainter {
   final Color dColor;
   final Color jColor;
   final Color gridColor;
-  final Color labelColor;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1706,7 +1818,6 @@ class _KdjPainter extends CustomPainter {
         Paint()..color = gridColor,
       );
     }
-    _text(canvas, const Offset(10, 0), 'KDJ', labelColor, 9);
     final slot = w / values.length;
     void line(double Function(KdjPoint) read, Color color) {
       final path = Path();
@@ -1730,15 +1841,14 @@ class _KdjPainter extends CustomPainter {
     line((point) => point.k, kColor);
     line((point) => point.d, dColor);
     line((point) => point.j, jColor);
-    final last = values.last;
-    _text(canvas, Offset(left + w + 5, y(last.k) - 6),
-        last.k.toStringAsFixed(1), kColor, 9);
-    _text(canvas, Offset(left + w + 5, y(last.d) - 6),
-        last.d.toStringAsFixed(1), dColor, 9);
   }
 
   @override
-  bool shouldRepaint(_KdjPainter old) => old.values != values;
+  bool shouldRepaint(_KdjPainter old) =>
+      old.values != values ||
+      old.kColor != kColor ||
+      old.dColor != dColor ||
+      old.jColor != jColor;
 }
 
 class _CandlePainter extends CustomPainter {
@@ -1756,6 +1866,7 @@ class _CandlePainter extends CustomPainter {
     required this.gridColor,
     required this.labelColor,
     required this.crossColor,
+    required this.surfaceColor,
   });
 
   final List<FinanceHistoryPoint> points;
@@ -1771,6 +1882,7 @@ class _CandlePainter extends CustomPainter {
   final Color gridColor;
   final Color labelColor;
   final Color crossColor;
+  final Color surfaceColor;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1828,12 +1940,9 @@ class _CandlePainter extends CustomPainter {
       final rising = point.close >= point.open;
       final color = rising ? upColor : downColor;
       final cx = left + i * slot + slot / 2;
-      final paint = Paint()..color = color;
-      canvas.drawLine(
-        Offset(cx, y(point.high)),
-        Offset(cx, y(point.low)),
-        paint..strokeWidth = 1,
-      );
+      final paint = Paint()
+        ..color = color
+        ..strokeWidth = 1;
       final topY = y(point.open > point.close ? point.open : point.close);
       final bottomY = y(point.open > point.close ? point.close : point.open);
       final rect = Rect.fromLTWH(
@@ -1844,6 +1953,9 @@ class _CandlePainter extends CustomPainter {
       );
       final hollow = rising ? hollowUp : hollowDown;
       if (hollow) {
+        // 空心实体内部不画影线，避免中间那根竖线。
+        canvas.drawLine(Offset(cx, y(point.high)), Offset(cx, topY), paint);
+        canvas.drawLine(Offset(cx, bottomY), Offset(cx, y(point.low)), paint);
         canvas.drawRect(
           rect,
           Paint()
@@ -1852,6 +1964,11 @@ class _CandlePainter extends CustomPainter {
             ..strokeWidth = 1.1,
         );
       } else {
+        canvas.drawLine(
+          Offset(cx, y(point.high)),
+          Offset(cx, y(point.low)),
+          paint,
+        );
         canvas.drawRect(rect, paint);
       }
     }
@@ -1919,7 +2036,38 @@ class _CandlePainter extends CustomPainter {
       _text(canvas, Offset(left + 2, volTop + 1), tr('成交量'), labelColor, 8);
     }
 
-    // 十字线
+    // 可视区最高/最低：从极值点引出短水平线，在图内标注数值。
+    if (points.isNotEmpty) {
+      var highIndex = 0;
+      var lowIndex = 0;
+      for (var i = 1; i < points.length; i++) {
+        if (points[i].high > points[highIndex].high) highIndex = i;
+        if (points[i].low < points[lowIndex].low) lowIndex = i;
+      }
+      final digits = points[highIndex].high >= 1000 ? 0 : 2;
+      _drawExtremeAnnotation(
+        canvas,
+        Offset(left + highIndex * slot + slot / 2, y(points[highIndex].high)),
+        points[highIndex].high.toStringAsFixed(digits),
+        labelColor,
+        left,
+        left + w,
+        top,
+        top + priceH,
+      );
+      _drawExtremeAnnotation(
+        canvas,
+        Offset(left + lowIndex * slot + slot / 2, y(points[lowIndex].low)),
+        points[lowIndex].low.toStringAsFixed(digits),
+        labelColor,
+        left,
+        left + w,
+        top,
+        top + priceH,
+      );
+    }
+
+    // 十字线与选中读数：读数落在图内，避免和右侧坐标轴重叠。
     if (selected != null && selected! < points.length) {
       final cx = left + selected! * slot + slot / 2;
       final cy = y(points[selected!].close);
@@ -1928,8 +2076,43 @@ class _CandlePainter extends CustomPainter {
         ..strokeWidth = 0.8;
       canvas.drawLine(Offset(cx, top), Offset(cx, top + priceH), cross);
       canvas.drawLine(Offset(left, cy), Offset(left + w, cy), cross);
-      _text(canvas, Offset(left + w + 5, cy - 6),
-          points[selected!].close.toStringAsFixed(2), labelColor, 9);
+      final current = points[selected!];
+      final reading = TextPainter(
+        text: TextSpan(
+          text: '${current.date}\n'
+              '开 ${current.open.toStringAsFixed(2)}  '
+              '高 ${current.high.toStringAsFixed(2)}\n'
+              '低 ${current.low.toStringAsFixed(2)}  '
+              '收 ${current.close.toStringAsFixed(2)}',
+          style: TextStyle(
+            color: labelColor,
+            fontSize: 9,
+            height: 1.35,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        textAlign: TextAlign.left,
+        textDirection: TextDirection.ltr,
+      )..layout(maxWidth: w - 10);
+      final boxW = reading.width + 10;
+      final boxH = reading.height + 8;
+      // 选中点在左半边时读数贴右边框内侧；中间按右半边算，贴左边框。
+      final panelOnRight = selected! < points.length / 2;
+      final boxX = panelOnRight ? left + w - boxW - 4 : left + 4;
+      final boxY = (cy - boxH / 2).clamp(top + 2, top + priceH - boxH - 2);
+      final box = RRect.fromRectAndRadius(
+        Rect.fromLTWH(boxX, boxY, boxW, boxH),
+        const Radius.circular(4),
+      );
+      canvas.drawRRect(box, Paint()..color = surfaceColor);
+      canvas.drawRRect(
+        box,
+        Paint()
+          ..color = gridColor
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.8,
+      );
+      reading.paint(canvas, Offset(boxX + 5, boxY + 4));
     }
 
     // 横轴多标几个日期，省去年份；窄屏时退回首尾两个。
@@ -1966,7 +2149,10 @@ class _CandlePainter extends CustomPainter {
       old.hollowUp != hollowUp ||
       old.hollowDown != hollowDown ||
       old.upColor != upColor ||
-      old.downColor != downColor;
+      old.downColor != downColor ||
+      old.labelColor != labelColor ||
+      old.crossColor != crossColor ||
+      old.surfaceColor != surfaceColor;
 }
 
 class _ChartSettingsDialog extends StatefulWidget {
@@ -2002,7 +2188,8 @@ class _ChartSettingsDialogState extends State<_ChartSettingsDialog> {
   late bool _showMacdFs = widget.initial.showMacdFs;
   late bool _hollowUp = widget.initial.hollowUp;
   late bool _hollowDown = widget.initial.hollowDown;
-  late bool _swapColors = widget.initial.swapColors;
+  late int _upColorValue = widget.initial.upColor.value;
+  late int _downColorValue = widget.initial.downColor.value;
 
   int _number(TextEditingController controller, int fallback) =>
       int.tryParse(controller.text.trim()) ?? fallback;
@@ -2024,121 +2211,61 @@ class _ChartSettingsDialogState extends State<_ChartSettingsDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text(tr('指标与样式')),
+      titlePadding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      actionsPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      title: Text(tr('指标与样式'),
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            SwitchListTile(
-              dense: true,
-              value: _showMa,
-              title: Text(tr('显示均线'), style: const TextStyle(fontSize: 12)),
-              onChanged: (value) => setState(() => _showMa = value),
+            _switchRow(tr('显示均线'), _showMa,
+                (value) => setState(() => _showMa = value)),
+            _numberFields(
+              tr('均线'),
+              _ma,
+              <String>['MA1', 'MA2', 'MA3'],
             ),
-            Row(
-              children: <Widget>[
-                for (var i = 0; i < _ma.length; i++) ...<Widget>[
-                  Expanded(
-                    child: TextField(
-                      key: ValueKey('finance-chart-ma-$i'),
-                      controller: _ma[i],
-                      keyboardType: TextInputType.number,
-                      textAlign: TextAlign.center,
-                      decoration: InputDecoration(
-                        labelText: tr('均线'),
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                  if (i < _ma.length - 1) const SizedBox(width: 6),
-                ],
-              ],
-            ),
-            SwitchListTile(
-              dense: true,
-              value: _showMacd,
-              title: Text(tr('显示 MACD'), style: const TextStyle(fontSize: 12)),
-              onChanged: (value) => setState(() => _showMacd = value),
-            ),
-            SwitchListTile(
-              dense: true,
-              value: _showKdj,
-              title: Text(tr('显示 KDJ'), style: const TextStyle(fontSize: 12)),
-              onChanged: (value) => setState(() => _showKdj = value),
-            ),
-            SwitchListTile(
-              dense: true,
-              value: _showMacdFs,
-              title:
-                  Text(tr('显示 MACDFS'), style: const TextStyle(fontSize: 12)),
-              onChanged: (value) => setState(() => _showMacdFs = value),
-            ),
+            _switchRow(tr('显示 MACD'), _showMacd,
+                (value) => setState(() => _showMacd = value)),
+            _switchRow(tr('显示 KDJ'), _showKdj,
+                (value) => setState(() => _showKdj = value)),
+            _switchRow(tr('显示 MACDFS'), _showMacdFs,
+                (value) => setState(() => _showMacdFs = value)),
+            _numberFields(tr('MACD 参数'), <TextEditingController>[
+              _fast,
+              _slow,
+              _signal,
+            ], <String>[
+              tr('快线'),
+              tr('慢线'),
+              tr('信号')
+            ]),
+            _numberFields(tr('KDJ 参数'), <TextEditingController>[
+              _kdjN,
+              _kdjM1,
+              _kdjM2,
+            ], <String>[
+              tr('周期'),
+              tr('K 平滑'),
+              tr('D 平滑')
+            ]),
             const SizedBox(height: 4),
-            Text(tr('MACD 参数'), style: const TextStyle(fontSize: 11)),
-            Row(
-              children: <Widget>[
-                for (final entry in <MapEntry<String, TextEditingController>>[
-                  MapEntry<String, TextEditingController>(tr('快线'), _fast),
-                  MapEntry<String, TextEditingController>(tr('慢线'), _slow),
-                  MapEntry<String, TextEditingController>(tr('信号'), _signal),
-                ]) ...<Widget>[
-                  Expanded(
-                    child: TextField(
-                      controller: entry.value,
-                      keyboardType: TextInputType.number,
-                      textAlign: TextAlign.center,
-                      decoration: InputDecoration(
-                        labelText: entry.key,
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                ],
-              ],
+            _candleStyleRow(
+              tr('看涨'),
+              _upColorValue,
+              _hollowUp,
+              (color) => setState(() => _upColorValue = color),
+              (hollow) => setState(() => _hollowUp = hollow),
             ),
-            const SizedBox(height: 8),
-            Text(tr('KDJ 参数'), style: const TextStyle(fontSize: 11)),
-            Row(
-              children: <Widget>[
-                for (final entry in <MapEntry<String, TextEditingController>>[
-                  MapEntry<String, TextEditingController>(tr('周期'), _kdjN),
-                  MapEntry<String, TextEditingController>(tr('K 平滑'), _kdjM1),
-                  MapEntry<String, TextEditingController>(tr('D 平滑'), _kdjM2),
-                ]) ...<Widget>[
-                  Expanded(
-                    child: TextField(
-                      controller: entry.value,
-                      keyboardType: TextInputType.number,
-                      textAlign: TextAlign.center,
-                      decoration: InputDecoration(
-                        labelText: entry.key,
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                ],
-              ],
-            ),
-            SwitchListTile(
-              dense: true,
-              value: _hollowUp,
-              title: Text(tr('上涨空心'), style: const TextStyle(fontSize: 12)),
-              onChanged: (value) => setState(() => _hollowUp = value),
-            ),
-            SwitchListTile(
-              dense: true,
-              value: _hollowDown,
-              title: Text(tr('下跌空心'), style: const TextStyle(fontSize: 12)),
-              onChanged: (value) => setState(() => _hollowDown = value),
-            ),
-            SwitchListTile(
-              dense: true,
-              value: _swapColors,
-              title: Text(tr('涨跌配色对调'), style: const TextStyle(fontSize: 12)),
-              onChanged: (value) => setState(() => _swapColors = value),
+            _candleStyleRow(
+              tr('看跌'),
+              _downColorValue,
+              _hollowDown,
+              (color) => setState(() => _downColorValue = color),
+              (hollow) => setState(() => _hollowDown = hollow),
             ),
           ],
         ),
@@ -2168,7 +2295,8 @@ class _ChartSettingsDialogState extends State<_ChartSettingsDialog> {
               kdjM2: _number(_kdjM2, 3).clamp(1, 100),
               hollowUp: _hollowUp,
               hollowDown: _hollowDown,
-              swapColors: _swapColors,
+              upColorValue: _upColorValue,
+              downColorValue: _downColorValue,
             ),
           ),
           child: Text(tr('保存')),
@@ -2176,6 +2304,172 @@ class _ChartSettingsDialogState extends State<_ChartSettingsDialog> {
       ],
     );
   }
+
+  Widget _switchRow(String label, bool value, ValueChanged<bool> onChanged) =>
+      SizedBox(
+        height: 26,
+        child: Row(
+          children: <Widget>[
+            Text(label, style: const TextStyle(fontSize: 11.5)),
+            const Spacer(),
+            Transform.scale(
+              scale: 0.8,
+              child: Switch(
+                value: value,
+                onChanged: onChanged,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+            ),
+          ],
+        ),
+      );
+
+  Widget _numberFields(
+    String label,
+    List<TextEditingController> controllers,
+    List<String> captions,
+  ) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 2),
+        child: Row(
+          children: <Widget>[
+            SizedBox(
+              width: 66,
+              child: Text(label, style: const TextStyle(fontSize: 11)),
+            ),
+            for (var i = 0; i < controllers.length; i++) ...<Widget>[
+              Expanded(
+                child: SizedBox(
+                  height: 30,
+                  child: TextField(
+                    key: ValueKey('finance-chart-field-$label-$i'),
+                    controller: controllers[i],
+                    keyboardType: TextInputType.number,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 11),
+                    decoration: InputDecoration(
+                      labelText: captions[i],
+                      labelStyle: const TextStyle(fontSize: 9),
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 4, vertical: 1),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (i < controllers.length - 1) const SizedBox(width: 4),
+            ],
+          ],
+        ),
+      );
+
+  Widget _candleStyleRow(
+    String label,
+    int colorValue,
+    bool hollow,
+    ValueChanged<int> onColor,
+    ValueChanged<bool> onHollow,
+  ) =>
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Row(
+          children: <Widget>[
+            SizedBox(
+                width: 30,
+                child: Text(label, style: const TextStyle(fontSize: 11.5))),
+            const SizedBox(width: 6),
+            GestureDetector(
+              onTap: () async {
+                final picked = await _pickColor(context, colorValue);
+                if (picked != null) onColor(picked);
+              },
+              child: Container(
+                width: 26,
+                height: 20,
+                decoration: BoxDecoration(
+                  color: Color(colorValue),
+                  borderRadius: BorderRadius.circular(4),
+                  border: Border.all(
+                    color: Theme.of(context).colorScheme.outlineVariant,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: MiniSegmented<bool>(
+                options: <MiniSegmentedOption<bool>>[
+                  MiniSegmentedOption<bool>(
+                    value: true,
+                    label: tr('空心'),
+                    key: const ValueKey('finance-chart-hollow'),
+                  ),
+                  MiniSegmentedOption<bool>(
+                    value: false,
+                    label: tr('实心'),
+                    key: const ValueKey('finance-chart-solid'),
+                  ),
+                ],
+                selected: hollow,
+                onChanged: onHollow,
+              ),
+            ),
+          ],
+        ),
+      );
+
+  Future<int?> _pickColor(BuildContext context, int current) => showDialog<int>(
+        context: context,
+        builder: (context) => AlertDialog(
+          titlePadding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+          contentPadding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          title: Text(tr('选择颜色'),
+              style:
+                  const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+          content: Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: <Widget>[
+              for (final value in <int>[
+                _upColor.value,
+                _downColor.value,
+                0xFFF5B400,
+                0xFF3D8BFD,
+                0xFFB06BE8,
+                0xFF8E8E93,
+                0xFFFFFFFF,
+                0xFF000000,
+              ])
+                GestureDetector(
+                  onTap: () => Navigator.of(context).pop(value),
+                  child: Container(
+                    width: 28,
+                    height: 28,
+                    decoration: BoxDecoration(
+                      color: Color(value),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                        color: value == current
+                            ? Theme.of(context).colorScheme.primary
+                            : Theme.of(context).colorScheme.outlineVariant,
+                        width: value == current ? 2 : 1,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: Text(tr('取消')),
+            ),
+          ],
+        ),
+      );
 }
 
 void _dashedLine(Canvas canvas, Offset start, Offset end, Color color) {
@@ -2191,6 +2485,60 @@ void _dashedLine(Canvas canvas, Offset start, Offset end, Color color) {
     canvas.drawLine(Offset(dx, start.dy), Offset(next, end.dy), paint);
     dx += dash + gap;
   }
+}
+
+/// 高/低点标注：短水平引线 + 箭头指向极值，数值放在空间较大的一侧。
+void _drawExtremeAnnotation(
+  Canvas canvas,
+  Offset point,
+  String text,
+  Color color,
+  double left,
+  double right,
+  double top,
+  double bottom,
+) {
+  final label = TextPainter(
+    text: TextSpan(
+      text: text,
+      style: TextStyle(
+        color: color,
+        fontSize: 9,
+        fontWeight: FontWeight.w700,
+      ),
+    ),
+    textDirection: TextDirection.ltr,
+  )..layout();
+  var toRight = point.dx <= (left + right) / 2;
+  if (toRight && right - point.dx < label.width + 22) toRight = false;
+  if (!toRight && point.dx - left < label.width + 22) toRight = true;
+  final dir = toRight ? 1.0 : -1.0;
+  final lineEnd = Offset(point.dx + dir * 15, point.dy);
+  final paint = Paint()
+    ..color = color
+    ..strokeWidth = 1;
+  canvas.drawLine(point, lineEnd, paint);
+  canvas.drawLine(
+    point,
+    Offset(point.dx + dir * 5, point.dy - 3),
+    paint,
+  );
+  canvas.drawLine(
+    point,
+    Offset(point.dx + dir * 5, point.dy + 3),
+    paint,
+  );
+  var textX = toRight ? lineEnd.dx + 3 : lineEnd.dx - 3 - label.width;
+  textX = textX.clamp(left, right - label.width);
+  final textY = (point.dy - label.height / 2).clamp(top, bottom - label.height);
+  canvas.drawRRect(
+    RRect.fromRectAndRadius(
+      Rect.fromLTWH(textX - 2, textY - 1, label.width + 4, label.height + 2),
+      const Radius.circular(3),
+    ),
+    Paint()..color = color.withOpacity(0.12),
+  );
+  label.paint(canvas, Offset(textX, textY));
 }
 
 void _text(

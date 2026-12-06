@@ -45,7 +45,8 @@ Future<bool> pickAndImportQuiz(
                       style: Theme.of(context).textTheme.titleMedium),
                 ),
                 InfoHint(
-                  text: '${tr('支持 .json 题库文件与 .xlsx 表格（每行一题）')}\n'
+                  text:
+                      '${tr('支持 .json 题库文件与表格（.xls / .xlsx / .xlsm / .csv / .tsv，每行一题）')}\n'
                       '${tr('也可把 Word / 文本交给内置「题库转换」技能转成题库')}',
                 ),
               ],
@@ -55,14 +56,14 @@ Future<bool> pickAndImportQuiz(
             key: const ValueKey('quiz-import-json'),
             leading: const Icon(Icons.smartphone_outlined),
             title: Text(tr('从手机选择文件')),
-            subtitle: Text(tr('支持 .json / .xlsx')),
+            subtitle: Text(tr('支持 .json / .xls / .xlsx / .csv / .tsv')),
             onTap: () => Navigator.of(context).pop('phone'),
           ),
           ListTile(
             key: const ValueKey('quiz-import-store'),
             leading: const Icon(Icons.folder_open_outlined),
             title: Text(tr('从存储空间选择')),
-            subtitle: Text(tr('支持 .json / .xlsx')),
+            subtitle: Text(tr('支持 .json / .xls / .xlsx / .csv / .tsv')),
             onTap: () => Navigator.of(context).pop('store'),
           ),
           ListTile(

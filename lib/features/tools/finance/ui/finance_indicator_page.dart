@@ -408,22 +408,6 @@ class _FinanceIndicatorPageState extends State<FinanceIndicatorPage> {
               const SizedBox(height: 8),
               Align(
                 alignment: Alignment.centerLeft,
-                child: MiniSegmented<String>(
-                  options: <MiniSegmentedOption<String>>[
-                    for (final entry in kIndicatorRanges.entries)
-                      MiniSegmentedOption<String>(
-                        value: entry.key,
-                        label: tr(entry.key),
-                        key: ValueKey('finance-indicator-range-${entry.key}'),
-                      ),
-                  ],
-                  selected: _range,
-                  onChanged: _changeRange,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Align(
-                alignment: Alignment.centerLeft,
                 child: TextButton.icon(
                   key: const ValueKey('finance-indicator-save'),
                   onPressed: _savePreset,
@@ -486,6 +470,22 @@ class _FinanceIndicatorPageState extends State<FinanceIndicatorPage> {
             title: tr('区间走势'),
             dense: true,
             children: <Widget>[
+              Align(
+                alignment: Alignment.centerLeft,
+                child: MiniSegmented<String>(
+                  options: <MiniSegmentedOption<String>>[
+                    for (final entry in kIndicatorRanges.entries)
+                      MiniSegmentedOption<String>(
+                        value: entry.key,
+                        label: tr(entry.key),
+                        key: ValueKey('finance-indicator-range-${entry.key}'),
+                      ),
+                  ],
+                  selected: _range,
+                  onChanged: _changeRange,
+                ),
+              ),
+              const SizedBox(height: 8),
               if (_loading && _ratio.isEmpty)
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 60),

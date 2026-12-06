@@ -23,7 +23,7 @@ class QuizSearchGuidePage extends StatelessWidget {
                 icon: Icons.description_outlined,
                 title: tr('题库长什么样'),
                 text: tr(
-                    '支持 .json 与 .xlsx 两种文件。\n.json：根节点含 version、bankName、questions，每题写 type、stem、options、answer，判断题不写 options（App 自动补「正确 / 错误」）。\n.xlsx：每行一题，列依次为 题型（可省略）| 题干 | 选项A | 选项B | … | 空一列 | 答案 | 解析（可省略）；选项后空一列写答案，有表头自动跳过；不写题型时自动判断，重复题自动去重。'),
+                    '支持 .json 与表格（.xls / .xlsx / .xlsm / .csv / .tsv）。\n.json：根节点含 version、bankName、questions，每题写 type、stem、options、answer，判断题不写 options（App 自动补「正确 / 错误」）。\n表格：每行一题；有表头时按列名识别题干/答案/选项（列顺序不限，多个选项可同格用竖线分隔），无表头时按「题干→选项→空列→答案」；重复题自动去重。'),
               ),
               _GuideRow(
                 icon: Icons.auto_awesome_outlined,
@@ -53,7 +53,7 @@ class QuizSearchGuidePage extends StatelessWidget {
                 icon: Icons.quiz_outlined,
                 title: tr('在刷题助手里导入'),
                 text: tr(
-                    '「刷题 → 导入题库」，从手机或存储空间选 .json / .xlsx 文件，自动识别格式并预览题数与校验提示，确认后写入题库。'),
+                    '「刷题 → 导入题库」，从手机或存储空间选 .json / .xls / .xlsx / .xlsm / .csv / .tsv 文件，自动识别格式并预览题数与校验提示，确认后写入题库。'),
               ),
               _GuideRow(
                 icon: Icons.check_circle_outlined,

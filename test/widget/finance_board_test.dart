@@ -134,6 +134,10 @@ void main() {
     expect(find.text('MA10'), findsOneWidget);
     expect(find.text('MA20'), findsOneWidget);
     expect(find.text('MACD'), findsOneWidget);
+    // 副图数值在标题后一行展示，不重复绘制标题。
+    expect(find.byKey(const ValueKey('finance-metric-MACD')), findsOneWidget);
+    expect(find.byKey(const ValueKey('finance-metric-DIFF')), findsOneWidget);
+    expect(find.byKey(const ValueKey('finance-metric-DEA')), findsOneWidget);
     expect(find.textContaining('双指水平缩放'), findsNothing);
     expect(find.byKey(const ValueKey('finance-kline-zoom-in')), findsOneWidget);
     final hand = find.byKey(const ValueKey('finance-kline-drag-toggle'));
@@ -141,6 +145,18 @@ void main() {
     await tester.tap(hand);
     await tester.pumpAndSettle();
     expect(hand, findsOneWidget);
+
+    // 指标与样式面板：底部两项分别设置涨跌配色与空心/实心，布局紧凑。
+    await tester.tap(find.byKey(const ValueKey('finance-chart-settings')));
+    await tester.pumpAndSettle();
+    expect(find.text('看涨'), findsOneWidget);
+    expect(find.text('看跌'), findsOneWidget);
+    expect(find.text('空心'), findsNWidgets(2));
+    expect(find.text('实心'), findsNWidgets(2));
+    expect(find.byType(SwitchListTile), findsNothing);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+
     await tester.tap(find.text('月K'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('finance-chart-close')));
@@ -190,6 +206,12 @@ void main() {
     // 时间尺度改成 1 年后自动重算；另存为只保留图标与三个字。
     expect(find.byKey(const ValueKey('finance-indicator-range-5年')),
         findsOneWidget);
+    // 时间尺度放在「区间走势」卡片里，位于测算结果之后。
+    expect(
+        tester
+            .getCenter(find.byKey(const ValueKey('finance-indicator-range-5年')))
+            .dy,
+        greaterThan(tester.getCenter(find.text('测算结果')).dy));
     await tester.tap(find.byKey(const ValueKey('finance-indicator-range-1年')));
     await tester.pumpAndSettle();
     expect(find.text('参数修改后自动重算，无需点刷新'), findsNothing);

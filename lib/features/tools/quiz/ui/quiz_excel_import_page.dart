@@ -57,7 +57,7 @@ class _QuizExcelImportPageState extends State<QuizExcelImportPage> {
             ListTile(
               leading: const Icon(Icons.smartphone_outlined),
               title: Text(tr('从手机选择文件')),
-              subtitle: Text(tr('支持 .xls / .xlsx / .xlsm 表格')),
+              subtitle: Text(tr('支持 .xls / .xlsx / .xlsm / .csv / .tsv 表格')),
               onTap: () => Navigator.of(context).pop('phone'),
             ),
             ListTile(
@@ -80,7 +80,7 @@ class _QuizExcelImportPageState extends State<QuizExcelImportPage> {
     if (fromStore) {
       final stored = await pickStoredFile(
         context,
-        title: tr('选择 Excel 文件'),
+        title: tr('选择表格文件'),
         extensions: kExcelImportExtensions,
       );
       if (stored == null || !mounted) return;
@@ -163,7 +163,7 @@ class _QuizExcelImportPageState extends State<QuizExcelImportPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: Text(tr('Excel 导入'))),
+      appBar: AppBar(title: Text(tr('表格导入'))),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(16),
@@ -179,7 +179,7 @@ class _QuizExcelImportPageState extends State<QuizExcelImportPage> {
                 child: FilledButton.icon(
                   onPressed: _pickSource,
                   icon: const Icon(Icons.upload_file_outlined),
-                  label: Text(tr('选择 Excel 文件')),
+                  label: Text(tr('选择表格文件')),
                 ),
               ),
           ],
