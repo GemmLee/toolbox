@@ -146,16 +146,20 @@ void main() {
     await tester.pumpAndSettle();
     expect(hand, findsOneWidget);
 
-    // 指标与样式面板：底部两项分别设置涨跌配色与空心/实心，布局紧凑。
+    // 指标与样式面板：参数组是按钮开关，选中才出现输入框；配色项不被折叠。
     await tester.tap(find.byKey(const ValueKey('finance-chart-settings')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('finance-chart-params')));
-    await tester.pumpAndSettle();
+    expect(
+        find.byKey(const ValueKey('finance-chart-toggle-ma')), findsOneWidget);
+    expect(find.text('MA1'), findsOneWidget);
     expect(find.text('看涨'), findsOneWidget);
     expect(find.text('看跌'), findsOneWidget);
     expect(find.text('空心'), findsNWidgets(2));
     expect(find.text('实心'), findsNWidgets(2));
     expect(find.byType(SwitchListTile), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('finance-chart-toggle-ma')));
+    await tester.pumpAndSettle();
+    expect(find.text('MA1'), findsNothing);
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
 

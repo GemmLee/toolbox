@@ -27,8 +27,8 @@ class FinanceChartSettings {
     this.macdFast = 12,
     this.macdSlow = 26,
     this.macdSignal = 9,
-    this.macdScale = 1,
-    this.macdFsScale = 1,
+    this.macdScale = 2,
+    this.macdFsScale = 2,
     this.kdjN = 9,
     this.kdjM1 = 3,
     this.kdjM2 = 3,
@@ -87,12 +87,6 @@ class FinanceChartSettings {
       (value is num ? value.toInt() : int.tryParse(value?.toString() ?? '')) ??
       fallback;
 
-  static double _double(dynamic value, double fallback) =>
-      (value is num
-          ? value.toDouble()
-          : double.tryParse(value?.toString() ?? '')) ??
-      fallback;
-
   static List<int> _periods(dynamic value) {
     if (value is! List || value.length < 3) return const <int>[5, 10, 20];
     return <int>[
@@ -110,8 +104,8 @@ class FinanceChartSettings {
         macdFast: _int(json['macdFast'], 12).clamp(2, 100),
         macdSlow: _int(json['macdSlow'], 26).clamp(3, 200),
         macdSignal: _int(json['macdSignal'], 9).clamp(2, 100),
-        macdScale: _double(json['macdScale'], 1).clamp(0.2, 8.0),
-        macdFsScale: _double(json['macdFsScale'], 1).clamp(0.2, 8.0),
+        macdScale: 2,
+        macdFsScale: 2,
         kdjN: _int(json['kdjN'], 9).clamp(2, 100),
         kdjM1: _int(json['kdjM1'], 3).clamp(1, 100),
         kdjM2: _int(json['kdjM2'], 3).clamp(1, 100),
@@ -465,12 +459,12 @@ class FinanceBreadthLineChart extends StatefulWidget {
     super.key,
     required this.points,
     this.height = 118,
-    this.series = 'all',
+    this.series = const <String>{'up'},
   });
 
   final List<FinanceBreadthPoint> points;
   final double height;
-  final String series;
+  final Set<String> series;
 
   @override
   State<FinanceBreadthLineChart> createState() =>
@@ -564,7 +558,7 @@ class _BreadthLinePainter extends CustomPainter {
   final Color gridColor;
   final Color labelColor;
   final Color crossColor;
-  final String series;
+  final Set<String> series;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -581,9 +575,9 @@ class _BreadthLinePainter extends CustomPainter {
     if (w <= 0 || h <= 0) return;
     final max = points.map((p) {
       final values = <int>[
-        if (series == 'all' || series == 'up') p.up,
-        if (series == 'all' || series == 'flat') p.flat,
-        if (series == 'all' || series == 'down') p.down,
+        if (series.contains('up')) p.up,
+        if (series.contains('flat')) p.flat,
+        if (series.contains('down')) p.down,
       ];
       return values.isEmpty ? 1 : values.reduce((a, b) => a > b ? a : b);
     }).reduce((a, b) => a > b ? a : b);
@@ -622,13 +616,13 @@ class _BreadthLinePainter extends CustomPainter {
       );
     }
 
-    if (series == 'all' || series == 'up') {
+    if (series.contains('up')) {
       line(points.map((p) => p.up).toList(), upColor);
     }
-    if (series == 'all' || series == 'flat') {
+    if (series.contains('flat')) {
       line(points.map((p) => p.flat).toList(), flatColor);
     }
-    if (series == 'all' || series == 'down') {
+    if (series.contains('down')) {
       line(points.map((p) => p.down).toList(), downColor);
     }
     if (selected != null && selected! < points.length) {
@@ -642,11 +636,9 @@ class _BreadthLinePainter extends CustomPainter {
           ..strokeWidth = 0.8,
       );
       final pairs = <List<dynamic>>[
-        if (series == 'all' || series == 'up') <dynamic>[point.up, upColor],
-        if (series == 'all' || series == 'flat')
-          <dynamic>[point.flat, flatColor],
-        if (series == 'all' || series == 'down')
-          <dynamic>[point.down, downColor],
+        if (series.contains('up')) <dynamic>[point.up, upColor],
+        if (series.contains('flat')) <dynamic>[point.flat, flatColor],
+        if (series.contains('down')) <dynamic>[point.down, downColor],
       ];
       for (final pair in pairs) {
         canvas.drawCircle(
@@ -1655,8 +1647,15 @@ class _LinePainter extends CustomPainter {
     double y(double v) =>
         top + priceH - ((v - min) / (max - min)).clamp(0.0, 1.0) * priceH;
 
-    for (var i = 0; i <= 3; i++) {
-      final value = min + (max - min) * i / 3;
+    // 刻度固定含昨收 0%，图内右侧另标相对昨收的涨跌幅度。
+    final ticks = <double>[
+      max,
+      (max + baseline) / 2,
+      baseline,
+      (baseline + min) / 2,
+      min,
+    ];
+    for (final value in ticks) {
       canvas.drawLine(
         Offset(left, y(value)),
         Offset(left + w, y(value)),
@@ -1664,6 +1663,12 @@ class _LinePainter extends CustomPainter {
       );
       _text(canvas, Offset(left + w + 5, y(value) - 6),
           _formatPrice(value, digits), labelColor, 9);
+      if (baseline > 0) {
+        final pct = (value - baseline) / baseline * 100;
+        final pctText = '${pct > 0 ? '+' : ''}${pct.toStringAsFixed(2)}%';
+        _rightText(canvas, left + w - 4, y(value) - 6, pctText,
+            labelColor.withOpacity(0.8), 9);
+      }
     }
     if (baseline > 0) {
       canvas.drawLine(
@@ -2375,10 +2380,6 @@ class _ChartSettingsDialogState extends State<_ChartSettingsDialog> {
       TextEditingController(text: '${widget.initial.macdSlow}');
   late final TextEditingController _signal =
       TextEditingController(text: '${widget.initial.macdSignal}');
-  late final TextEditingController _macdScale =
-      TextEditingController(text: '${widget.initial.macdScale}');
-  late final TextEditingController _macdFsScale =
-      TextEditingController(text: '${widget.initial.macdFsScale}');
   late final TextEditingController _kdjN =
       TextEditingController(text: '${widget.initial.kdjN}');
   late final TextEditingController _kdjM1 =
@@ -2398,9 +2399,6 @@ class _ChartSettingsDialogState extends State<_ChartSettingsDialog> {
   int _number(TextEditingController controller, int fallback) =>
       int.tryParse(controller.text.trim()) ?? fallback;
 
-  double _decimal(TextEditingController controller, double fallback) =>
-      double.tryParse(controller.text.trim()) ?? fallback;
-
   @override
   void dispose() {
     for (final controller in _ma) {
@@ -2409,8 +2407,6 @@ class _ChartSettingsDialogState extends State<_ChartSettingsDialog> {
     _fast.dispose();
     _slow.dispose();
     _signal.dispose();
-    _macdScale.dispose();
-    _macdFsScale.dispose();
     _kdjN.dispose();
     _kdjM1.dispose();
     _kdjM2.dispose();
@@ -2425,21 +2421,55 @@ class _ChartSettingsDialogState extends State<_ChartSettingsDialog> {
       actionsPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       title: Text(tr('指标与样式'),
           style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            _switchRow(tr('显示均线'), _showMa,
-                (value) => setState(() => _showMa = value)),
-            _switchRow(tr('显示 MACD'), _showMacd,
-                (value) => setState(() => _showMacd = value)),
-            _switchRow(tr('显示 KDJ'), _showKdj,
-                (value) => setState(() => _showKdj = value)),
-            _switchRow(tr('显示 MACDFS'), _showMacdFs,
-                (value) => setState(() => _showMacdFs = value)),
-            _paramExpander(),
-          ],
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              _toggleChip(tr('均线'), _showMa, 'finance-chart-toggle-ma',
+                  () => setState(() => _showMa = !_showMa)),
+              if (_showMa)
+                _paramFields(_ma, <String>['MA1', 'MA2', 'MA3'], 'ma'),
+              const SizedBox(height: 2),
+              _toggleChip(
+                  '${tr('MACD')} 2倍率（DIFF-DEA）',
+                  _showMacd,
+                  'finance-chart-toggle-macd',
+                  () => setState(() => _showMacd = !_showMacd)),
+              if (_showMacd)
+                _paramFields(<TextEditingController>[_fast, _slow, _signal],
+                    <String>[tr('快线'), tr('慢线'), tr('信号')], 'macd'),
+              const SizedBox(height: 2),
+              _toggleChip(tr('KDJ'), _showKdj, 'finance-chart-toggle-kdj',
+                  () => setState(() => _showKdj = !_showKdj)),
+              if (_showKdj)
+                _paramFields(<TextEditingController>[_kdjN, _kdjM1, _kdjM2],
+                    <String>[tr('周期'), tr('K 平滑'), tr('D 平滑')], 'kdj'),
+              const SizedBox(height: 2),
+              _toggleChip(
+                  tr('MACDFS'),
+                  _showMacdFs,
+                  'finance-chart-toggle-macdfs',
+                  () => setState(() => _showMacdFs = !_showMacdFs)),
+              const SizedBox(height: 8),
+              _candleStyleRow(
+                tr('看涨'),
+                _upColorValue,
+                _hollowUp,
+                (color) => setState(() => _upColorValue = color),
+                (hollow) => setState(() => _hollowUp = hollow),
+              ),
+              _candleStyleRow(
+                tr('看跌'),
+                _downColorValue,
+                _hollowDown,
+                (color) => setState(() => _downColorValue = color),
+                (hollow) => setState(() => _hollowDown = hollow),
+              ),
+            ],
+          ),
         ),
       ),
       actions: <Widget>[
@@ -2462,8 +2492,8 @@ class _ChartSettingsDialogState extends State<_ChartSettingsDialog> {
               macdFast: _number(_fast, 12).clamp(2, 100),
               macdSlow: _number(_slow, 26).clamp(3, 200),
               macdSignal: _number(_signal, 9).clamp(2, 100),
-              macdScale: _decimal(_macdScale, 1).clamp(0.2, 8.0),
-              macdFsScale: _decimal(_macdFsScale, 1).clamp(0.2, 8.0),
+              macdScale: 2,
+              macdFsScale: 2,
               kdjN: _number(_kdjN, 9).clamp(2, 100),
               kdjM1: _number(_kdjM1, 3).clamp(1, 100),
               kdjM2: _number(_kdjM2, 3).clamp(1, 100),
@@ -2479,120 +2509,90 @@ class _ChartSettingsDialogState extends State<_ChartSettingsDialog> {
     );
   }
 
-  /// 数值参数与样式收进可展开区域，默认收起，对话框更紧凑。
-  Widget _paramExpander() => ExpansionTile(
-        key: const ValueKey('finance-chart-params'),
-        title: Text(tr('参数设置'), style: const TextStyle(fontSize: 11.5)),
-        tilePadding: const EdgeInsets.symmetric(horizontal: 0),
-        childrenPadding: const EdgeInsets.only(top: 2),
-        dense: true,
-        children: <Widget>[
-          _numberFields(
-            tr('均线'),
-            _ma,
-            <String>['MA1', 'MA2', 'MA3'],
-          ),
-          _numberFields(tr('MACD 参数'), <TextEditingController>[
-            _fast,
-            _slow,
-            _signal,
-          ], <String>[
-            tr('快线'),
-            tr('慢线'),
-            tr('信号')
-          ]),
-          _numberFields(tr('MACD 倍率'), <TextEditingController>[
-            _macdScale,
-            _macdFsScale,
-          ], <String>[
-            tr('MACD'),
-            tr('MACDFS'),
-          ]),
-          _numberFields(tr('KDJ 参数'), <TextEditingController>[
-            _kdjN,
-            _kdjM1,
-            _kdjM2,
-          ], <String>[
-            tr('周期'),
-            tr('K 平滑'),
-            tr('D 平滑')
-          ]),
-          const SizedBox(height: 4),
-          _candleStyleRow(
-            tr('看涨'),
-            _upColorValue,
-            _hollowUp,
-            (color) => setState(() => _upColorValue = color),
-            (hollow) => setState(() => _hollowUp = hollow),
-          ),
-          _candleStyleRow(
-            tr('看跌'),
-            _downColorValue,
-            _hollowDown,
-            (color) => setState(() => _downColorValue = color),
-            (hollow) => setState(() => _hollowDown = hollow),
-          ),
-        ],
-      );
-
-  Widget _switchRow(String label, bool value, ValueChanged<bool> onChanged) =>
-      SizedBox(
-        height: 26,
-        child: Row(
-          children: <Widget>[
-            Text(label, style: const TextStyle(fontSize: 11.5)),
-            const Spacer(),
-            Transform.scale(
-              scale: 0.8,
-              child: Switch(
-                value: value,
-                onChanged: onChanged,
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-            ),
-          ],
-        ),
-      );
-
-  Widget _numberFields(
+  /// 参数组开关：文字本身即按钮，选中时底部出现圆角指示条。
+  Widget _toggleChip(
     String label,
+    bool selected,
+    String keyName,
+    VoidCallback onTap,
+  ) {
+    final scheme = Theme.of(context).colorScheme;
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          key: ValueKey(keyName),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: selected
+                ? scheme.primary.withOpacity(0.10)
+                : scheme.onSurface.withOpacity(0.05),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: selected ? scheme.primary : scheme.onSurfaceVariant,
+                ),
+              ),
+              if (selected)
+                Container(
+                  margin: const EdgeInsets.only(top: 4),
+                  width: 28,
+                  height: 3,
+                  decoration: BoxDecoration(
+                    color: scheme.primary,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 参数输入框：固定宽高、圆角矩形，放不下时自动换行。
+  Widget _paramFields(
     List<TextEditingController> controllers,
     List<String> captions,
+    String prefix,
   ) =>
       Padding(
-        padding: const EdgeInsets.only(bottom: 2),
-        child: Row(
+        padding: const EdgeInsets.only(top: 4, bottom: 2, left: 2),
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 6,
           children: <Widget>[
-            SizedBox(
-              width: 66,
-              child: Text(label, style: const TextStyle(fontSize: 11)),
-            ),
-            for (var i = 0; i < controllers.length; i++) ...<Widget>[
-              Expanded(
-                child: SizedBox(
-                  height: 30,
-                  child: TextField(
-                    key: ValueKey('finance-chart-field-$label-$i'),
-                    controller: controllers[i],
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 11),
-                    decoration: InputDecoration(
-                      labelText: captions[i],
-                      labelStyle: const TextStyle(fontSize: 9),
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 4, vertical: 1),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(6),
-                      ),
+            for (var i = 0; i < controllers.length; i++)
+              SizedBox(
+                width: 74,
+                height: 34,
+                child: TextField(
+                  key: ValueKey('finance-chart-field-$prefix-$i'),
+                  controller: controllers[i],
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 12),
+                  decoration: InputDecoration(
+                    labelText: captions[i],
+                    labelStyle: const TextStyle(fontSize: 10),
+                    isDense: true,
+                    contentPadding:
+                        const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
                     ),
                   ),
                 ),
               ),
-              if (i < controllers.length - 1) const SizedBox(width: 4),
-            ],
           ],
         ),
       );
@@ -2629,10 +2629,12 @@ class _ChartSettingsDialogState extends State<_ChartSettingsDialog> {
                 ),
               ),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 10),
             SizedBox(
-              width: 112,
+              width: 104,
               child: MiniSegmented<bool>(
+                expanded: true,
+                height: 26,
                 options: <MiniSegmentedOption<bool>>[
                   MiniSegmentedOption<bool>(
                     value: true,
@@ -2649,7 +2651,6 @@ class _ChartSettingsDialogState extends State<_ChartSettingsDialog> {
                 onChanged: onHollow,
               ),
             ),
-            const Spacer(),
           ],
         ),
       );
@@ -2784,4 +2785,17 @@ void _text(
     textDirection: TextDirection.ltr,
   )..layout();
   painter.paint(canvas, offset);
+}
+
+/// 右对齐文字：用于图内右侧刻度，避免文字压到主图边界。
+void _rightText(Canvas canvas, double right, double top, String text,
+    Color color, double size) {
+  final painter = TextPainter(
+    text: TextSpan(
+      text: text,
+      style: TextStyle(color: color, fontSize: size),
+    ),
+    textDirection: TextDirection.ltr,
+  )..layout();
+  painter.paint(canvas, Offset(right - painter.width, top));
 }

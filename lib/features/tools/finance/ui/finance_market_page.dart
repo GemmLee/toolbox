@@ -26,7 +26,9 @@ class _FinanceMarketPageState extends State<FinanceMarketPage> {
   List<FinanceQuote> _marketQuotes = const <FinanceQuote>[];
   List<FinanceHistoryPoint> _turnoverHistory = const <FinanceHistoryPoint>[];
   List<FinanceBreadthPoint> _breadthHistory = const <FinanceBreadthPoint>[];
-  String _breadthSeries = 'all';
+
+  /// 历史曲线可多选叠加，默认只看上涨家数。
+  Set<String> _breadthSeries = <String>{'up'};
   FinanceBreadth? _breadth;
   bool _loading = false;
   bool _stale = false;
@@ -355,17 +357,21 @@ class _FinanceMarketPageState extends State<FinanceMarketPage> {
     );
   }
 
-  /// 涨跌家数文字本身即筛选项：点击切换对应曲线，再点一次回到全部。
+  /// 涨跌家数文字本身即筛选项：可多选叠加，再点一次隐藏该项。
   Widget _breadthTag(
     String text,
     Color color,
     String series,
     TextAlign align,
   ) {
-    final selected = _breadthSeries == series;
+    final selected = _breadthSeries.contains(series);
     return InkWell(
       key: ValueKey('finance-breadth-tag-$series'),
-      onTap: () => setState(() => _breadthSeries = selected ? 'all' : series),
+      onTap: () => setState(() {
+        final next = Set<String>.from(_breadthSeries);
+        if (!next.remove(series)) next.add(series);
+        _breadthSeries = next;
+      }),
       borderRadius: BorderRadius.circular(6),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
