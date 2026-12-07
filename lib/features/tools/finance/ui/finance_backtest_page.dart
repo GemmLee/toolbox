@@ -76,7 +76,7 @@ const List<_Asset> _kAssetChoices = <_Asset>[
   _Asset(id: 'c_bond', name: '上证国债', secid: '1.000012', type: '债券'),
   _Asset(id: 'c_ndx', name: '纳斯达克100', secid: '100.NDX', type: '海外指数'),
   _Asset(id: 'c_spx', name: '标普500', secid: '100.SPX', type: '海外指数'),
-  _Asset(id: 'c_hstech', name: '恒生科技', secid: '100.HSTECH', type: '海外指数'),
+  _Asset(id: 'c_hstech', name: '恒生科技', secid: '124.HSTECH', type: '海外指数'),
   _Asset(id: 'c_gold', name: '伦敦金', secid: '122.XAU', type: '商品'),
 ];
 

@@ -89,7 +89,7 @@ const List<FinanceInstrument> kFinanceInstruments = <FinanceInstrument>[
   FinanceInstrument(
       id: 'hstech',
       name: '恒生科技',
-      secid: '100.HSTECH',
+      secid: '124.HSTECH',
       group: '全球与商品',
       session: FinanceSession.hk),
   FinanceInstrument(
@@ -120,6 +120,8 @@ FinanceSession sessionOfSecid(String secid) {
   }
   final market = secid.split('.').first;
   if (market == '100') return FinanceSession.us;
+  // 124 为东财港股指数（如恒生科技 124.HSTECH）。
+  if (market == '124') return FinanceSession.hk;
   if (market == '122' || market == '101') return FinanceSession.metal;
   return FinanceSession.aShare;
 }

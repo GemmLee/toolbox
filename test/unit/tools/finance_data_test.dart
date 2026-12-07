@@ -294,6 +294,11 @@ void main() {
     expect(sessionOfSecid('122.XAU'), FinanceSession.metal);
   });
 
+  test('恒生科技使用东财港股指数代码 124.HSTECH', () {
+    expect(instrumentById('hstech')!.secid, '124.HSTECH');
+    expect(sessionOfSecid('124.HSTECH'), FinanceSession.hk);
+  });
+
   test('回测纯函数按日期对齐并产出净值与回撤', () {
     final aligned = alignCloses(<String, List<FinanceHistoryPoint>>{
       'stock': _series(100, 1),
