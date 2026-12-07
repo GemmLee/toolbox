@@ -714,13 +714,48 @@ class _FinanceBacktestPageState extends State<FinanceBacktestPage> {
                   key: const ValueKey('finance-backtest-chart'),
                   points: _result!.points,
                   benchmark: _result!.benchmark,
+                  drawdownSpan: _result!.drawdownSpan,
                 ),
+                if (_result!.drawdownSpan != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      _drawdownDetail(),
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
               ],
             ],
           ),
         ],
       ),
     );
+  }
+
+  /// 最大回撤段落说明：起止日期、幅度与修复所用交易日。
+  String _drawdownDetail() {
+    final span = _result!.drawdownSpan;
+    if (span == null) return '';
+    final points = _result!.points;
+    if (span.peak >= points.length || span.trough >= points.length) return '';
+    final args = <String, Object?>{
+      'start': points[span.peak].date,
+      'end': points[span.trough].date,
+      'pct': _result!.maxDrawdown.toStringAsFixed(1),
+    };
+    final repair = span.recovery;
+    if (repair == null || repair >= points.length) {
+      return trf('最大回撤 {start} → {end}（{pct}%），尚未修复', args);
+    }
+    return trf(
+        '最大回撤 {start} → {end}（{pct}%），修复 {n} 个交易日（{date}）', <String, Object?>{
+      ...args,
+      'n': repair - span.trough,
+      'date': points[repair].date,
+    });
   }
 
   /// 回测结果里的「基准」读数本身可点，点当前标的直接换基准。

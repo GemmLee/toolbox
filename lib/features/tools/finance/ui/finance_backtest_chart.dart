@@ -9,11 +9,13 @@ class FinanceBacktestChart extends StatelessWidget {
     super.key,
     required this.points,
     required this.benchmark,
+    this.drawdownSpan,
     this.height = 240,
   });
 
   final List<BacktestPoint> points;
   final List<BacktestPoint> benchmark;
+  final DrawdownSpan? drawdownSpan;
   final double height;
 
   @override
@@ -26,6 +28,7 @@ class FinanceBacktestChart extends StatelessWidget {
         painter: _BacktestPainter(
           points: points,
           benchmark: benchmark,
+          drawdownSpan: drawdownSpan,
           lineColor: theme.colorScheme.primary,
           benchColor: theme.colorScheme.outline,
           drawdownColor: theme.colorScheme.error,
@@ -41,6 +44,7 @@ class _BacktestPainter extends CustomPainter {
   _BacktestPainter({
     required this.points,
     required this.benchmark,
+    this.drawdownSpan,
     required this.lineColor,
     required this.benchColor,
     required this.drawdownColor,
@@ -50,6 +54,7 @@ class _BacktestPainter extends CustomPainter {
 
   final List<BacktestPoint> points;
   final List<BacktestPoint> benchmark;
+  final DrawdownSpan? drawdownSpan;
   final Color lineColor;
   final Color benchColor;
   final Color drawdownColor;
@@ -110,6 +115,40 @@ class _BacktestPainter extends CustomPainter {
       Paint()..color = gridColor,
     );
 
+    // 最大回撤段落标绿：顶点到谷底的净值曲线加粗，并铺淡绿色区间；
+    // 谷底回到前高的修复段铺淡金色，让回撤与修复时间一眼可辨。
+    final span = drawdownSpan;
+    if (span != null &&
+        span.peak >= 0 &&
+        span.trough < points.length &&
+        span.trough > span.peak) {
+      const green = Color(0xFF2E9E5B);
+      const gold = Color(0xFFC08A00);
+      final startX = x(span.peak);
+      final troughX = x(span.trough);
+      canvas.drawRect(
+        Rect.fromLTWH(startX, top, (troughX - startX).clamp(1.0, w),
+            size.height - top - bottom),
+        Paint()..color = green.withOpacity(0.13),
+      );
+      final edge = Paint()
+        ..color = green.withOpacity(0.55)
+        ..strokeWidth = 0.8;
+      canvas.drawLine(
+          Offset(startX, top), Offset(startX, size.height - bottom), edge);
+      canvas.drawLine(
+          Offset(troughX, top), Offset(troughX, size.height - bottom), edge);
+      final repair = span.recovery;
+      if (repair != null && repair > span.trough && repair < points.length) {
+        final recoveryX = x(repair);
+        canvas.drawRect(
+          Rect.fromLTWH(troughX, top, (recoveryX - troughX).clamp(1.0, w),
+              size.height - top - bottom),
+          Paint()..color = gold.withOpacity(0.10),
+        );
+      }
+    }
+
     // 基准净值（虚线感：细线）
     if (benchmark.isNotEmpty) {
       _drawLine(
@@ -129,6 +168,52 @@ class _BacktestPainter extends CustomPainter {
       navY,
       x,
     );
+
+    if (span != null &&
+        span.peak >= 0 &&
+        span.trough < points.length &&
+        span.trough > span.peak) {
+      const green = Color(0xFF2E9E5B);
+      const gold = Color(0xFFC08A00);
+      final seg = Path();
+      for (var i = span.peak; i <= span.trough; i++) {
+        final offset = Offset(x(i), navY(points[i].value));
+        if (i == span.peak) {
+          seg.moveTo(offset.dx, offset.dy);
+        } else {
+          seg.lineTo(offset.dx, offset.dy);
+        }
+      }
+      canvas.drawPath(
+        seg,
+        Paint()
+          ..color = green
+          ..strokeWidth = 2.8
+          ..style = PaintingStyle.stroke
+          ..strokeJoin = StrokeJoin.round,
+      );
+      final startX = x(span.peak);
+      final troughX = x(span.trough);
+      final label = tr('最大回撤');
+      _text(
+          canvas,
+          Offset((startX + troughX - label.length * 5.2) / 2, top + 2),
+          label,
+          green,
+          9);
+      final repair = span.recovery;
+      if (repair != null && repair > span.trough && repair < points.length) {
+        final recoveryX = x(repair);
+        final days = repair - span.trough;
+        final text = trf('修复 {n} 日', {'n': days});
+        _text(
+            canvas,
+            Offset((troughX + recoveryX - text.length * 5.2) / 2, top + 2),
+            text,
+            gold,
+            9);
+      }
+    }
 
     // 回撤填充
     final ddPath = Path();
@@ -201,7 +286,9 @@ class _BacktestPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_BacktestPainter old) =>
-      old.points != points || old.benchmark != benchmark;
+      old.points != points ||
+      old.benchmark != benchmark ||
+      old.drawdownSpan != drawdownSpan;
 }
 
 void _text(

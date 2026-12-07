@@ -2115,6 +2115,10 @@ const Map<String, Map<String, String>> _table = <String, Map<String, String>>{
     '年化收益': '年化收益',
     '年化波动': '年化波動',
     '最大回撤': '最大回撤',
+    '修复 {n} 日': '修復 {n} 日',
+    '最大回撤 {start} → {end}（{pct}%），尚未修复': '最大回撤 {start} → {end}（{pct}%），尚未修復',
+    '最大回撤 {start} → {end}（{pct}%），修复 {n} 个交易日（{date}）':
+        '最大回撤 {start} → {end}（{pct}%），修復 {n} 個交易日（{date}）',
     '夏普比率': '夏普比率',
     '基准': '基準',
     '组合': '組合',
@@ -4440,6 +4444,11 @@ const Map<String, Map<String, String>> _table = <String, Map<String, String>>{
     '年化收益': 'Annual return',
     '年化波动': 'Volatility',
     '最大回撤': 'Max drawdown',
+    '修复 {n} 日': 'Recovery {n}d',
+    '最大回撤 {start} → {end}（{pct}%），尚未修复':
+        'Max drawdown {start} → {end} ({pct}%), not recovered yet',
+    '最大回撤 {start} → {end}（{pct}%），修复 {n} 个交易日（{date}）':
+        'Max drawdown {start} → {end} ({pct}%), recovered in {n} trading days ({date})',
     '夏普比率': 'Sharpe ratio',
     '基准': 'Benchmark',
     '组合': 'Portfolio',

@@ -1106,25 +1106,22 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        SizedBox(
+        FinanceTrendChart(
+          points: prices,
+          average: _trends.map((p) => p.average).toList(),
+          volumes: _trends.map((p) => p.volume).toList(),
+          times: _trends.map((p) => p.time).toList(),
+          baseline: widget.quote?.baselinePrice ?? prices.first,
+          upColor: _settings.upColor,
+          downColor: _settings.downColor,
+          gridColor: theme.colorScheme.outlineVariant.withOpacity(0.45),
+          labelColor: theme.colorScheme.onSurfaceVariant,
+          firstLabel: _lastFive(_trends.first.time),
+          lastLabel: _lastFive(_trends.last.time),
+          showAverage: _settings.showAverage,
+          neutralColor: theme.colorScheme.onSurface.withOpacity(0.45),
+          averageColor: const Color(0xFFD9A300),
           height: 250,
-          child: CustomPaint(
-            size: Size.infinite,
-            painter: _LinePainter(
-              points: prices,
-              average: _trends.map((p) => p.average).toList(),
-              volumes: _trends.map((p) => p.volume).toList(),
-              baseline: widget.quote?.baselinePrice ?? prices.first,
-              upColor: _settings.upColor,
-              downColor: _settings.downColor,
-              gridColor: theme.colorScheme.outlineVariant.withOpacity(0.45),
-              labelColor: theme.colorScheme.onSurfaceVariant,
-              firstLabel: _lastFive(_trends.first.time),
-              lastLabel: _lastFive(_trends.last.time),
-              showAverage: _settings.showAverage,
-              neutralColor: theme.colorScheme.onSurface.withOpacity(0.45),
-            ),
-          ),
         ),
         if (_settings.showMacdFs) ...<Widget>[
           const SizedBox(height: 4),
@@ -1463,6 +1460,7 @@ class _FinanceCandleChartState extends State<FinanceCandleChart> {
   bool _scaling = false; // 缩放中，冻结横滑；拖动模式则由手掌按钮切换
   bool _dragMode = false;
   int _scaleStartVisible = 120;
+  final GlobalKey _chartKey = GlobalKey();
 
   int get _length => widget.points.length;
   int get _effectiveEnd => _end <= 0 ? _length : _end.clamp(1, _length);
@@ -1537,10 +1535,16 @@ class _FinanceCandleChartState extends State<FinanceCandleChart> {
     _scaleStartVisible = _visible;
   }
 
-  void _onScale(ScaleUpdateDetails details) {
+  void _onScale(ScaleUpdateDetails details, double width) {
     if (_length == 0) return;
-    // 只认双指距离变化：单指滑动时 scale / horizontalScale 恒为 1，
-    // 旧实现把水平拖动误判成缩放，拖到最左端后会莫名其妙继续放大。
+    // 单指拖动只移动光标；缩放只认双指距离变化，避免拖到端点后误放大。
+    if (details.pointerCount == 1) {
+      final box = _chartKey.currentContext?.findRenderObject() as RenderBox?;
+      if (box != null) {
+        _selectFromDx(box.globalToLocal(details.focalPoint).dx, width);
+      }
+      return;
+    }
     var ratio = details.scale;
     if ((ratio - 1).abs() < 0.01 &&
         (details.horizontalScale - 1).abs() >= 0.01) {
@@ -1646,16 +1650,17 @@ class _FinanceCandleChartState extends State<FinanceCandleChart> {
             builder: (context, constraints) {
               final width = constraints.maxWidth;
               return GestureDetector(
+                key: _chartKey,
                 behavior: HitTestBehavior.opaque,
                 onScaleStart: _dragMode ? null : _onScaleStart,
-                onScaleUpdate: _dragMode ? null : _onScale,
+                onScaleUpdate:
+                    _dragMode ? null : (details) => _onScale(details, width),
                 onScaleEnd: _dragMode ? null : _onScaleEnd,
-                onHorizontalDragUpdate: _dragMode
-                    ? (details) => _pan(details.delta.dx, width)
-                    : null,
+                // 非手掌模式下单指左右拖动移动十字光标，手掌模式才平移窗口。
+                onHorizontalDragUpdate: (details) => _dragMode
+                    ? _pan(details.delta.dx, width)
+                    : _selectFromDx(details.localPosition.dx, width),
                 onTapDown: (details) =>
-                    _selectFromDx(details.localPosition.dx, width),
-                onLongPressMoveUpdate: (details) =>
                     _selectFromDx(details.localPosition.dx, width),
                 child: CustomPaint(
                   size: Size.infinite,
@@ -1692,6 +1697,111 @@ class _FinanceCandleChartState extends State<FinanceCandleChart> {
   }
 }
 
+/// 分时走势图：点按或单指左右拖动选中某一分钟，画十字光标与该点读数。
+class FinanceTrendChart extends StatefulWidget {
+  const FinanceTrendChart({
+    super.key,
+    required this.points,
+    required this.average,
+    required this.volumes,
+    required this.times,
+    required this.baseline,
+    required this.upColor,
+    required this.downColor,
+    required this.gridColor,
+    required this.labelColor,
+    required this.firstLabel,
+    required this.lastLabel,
+    required this.showAverage,
+    required this.neutralColor,
+    required this.averageColor,
+    this.height = 250,
+    this.onSelectedChanged,
+  });
+
+  final List<double> points;
+  final List<double> average;
+  final List<double> volumes;
+  final List<String> times;
+  final double baseline;
+  final Color upColor;
+  final Color downColor;
+  final Color gridColor;
+  final Color labelColor;
+  final String firstLabel;
+  final String lastLabel;
+  final bool showAverage;
+  final Color neutralColor;
+  final Color averageColor;
+  final double height;
+  final void Function(int)? onSelectedChanged;
+
+  @override
+  State<FinanceTrendChart> createState() => _FinanceTrendChartState();
+}
+
+class _FinanceTrendChartState extends State<FinanceTrendChart> {
+  int? _selected;
+
+  void _selectFromDx(double dx, double width) {
+    if (widget.points.isEmpty) return;
+    const left = 8.0;
+    const right = 52.0;
+    final chartW = width - left - right;
+    if (chartW <= 0) return;
+    final count = widget.points.length;
+    final index =
+        (((dx - left) / chartW) * (count - 1)).round().clamp(0, count - 1);
+    if (index != _selected) setState(() => _selected = index);
+    widget.onSelectedChanged?.call(index);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (details) =>
+              _selectFromDx(details.localPosition.dx, width),
+          onHorizontalDragUpdate: (details) =>
+              _selectFromDx(details.localPosition.dx, width),
+          child: SizedBox(
+            height: widget.height,
+            child: CustomPaint(
+              size: Size.infinite,
+              painter: _LinePainter(
+                points: widget.points,
+                average: widget.average,
+                volumes: widget.volumes,
+                baseline: widget.baseline,
+                upColor: widget.upColor,
+                downColor: widget.downColor,
+                gridColor: widget.gridColor,
+                labelColor: widget.labelColor,
+                firstLabel: widget.firstLabel,
+                lastLabel: widget.lastLabel,
+                showAverage: widget.showAverage,
+                neutralColor: widget.neutralColor,
+                averageColor: widget.averageColor,
+                selected: _selected,
+                selectedTime:
+                    _selected != null && _selected! < widget.times.length
+                        ? widget.times[_selected!]
+                        : null,
+                crossColor: theme.colorScheme.onSurface.withOpacity(0.45),
+                surfaceColor: theme.colorScheme.surface.withOpacity(0.86),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
 class _LinePainter extends CustomPainter {
   _LinePainter({
     required this.points,
@@ -1706,6 +1816,11 @@ class _LinePainter extends CustomPainter {
     required this.lastLabel,
     this.showAverage = true,
     this.neutralColor = const Color(0xFF757575),
+    this.averageColor = const Color(0xFFD9A300),
+    this.selected,
+    this.selectedTime,
+    this.crossColor = const Color(0x80666666),
+    this.surfaceColor = const Color(0xE6FFFFFF),
   });
 
   final List<double> points;
@@ -1718,8 +1833,13 @@ class _LinePainter extends CustomPainter {
   final Color labelColor;
   final bool showAverage;
   final Color neutralColor;
+  final Color averageColor;
   final String firstLabel;
   final String lastLabel;
+  final int? selected;
+  final String? selectedTime;
+  final Color crossColor;
+  final Color surfaceColor;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1832,7 +1952,7 @@ class _LinePainter extends CustomPainter {
     }
 
     if (showAverage) {
-      _drawPath(canvas, x, y, average, gridColor, 1.0);
+      _drawPath(canvas, x, y, average, averageColor, 1.2);
     }
     // 分时线以昨收（0 轴）为界：上方红、下方绿。
     _drawBaselineSplit(canvas, x, y, points);
@@ -1864,9 +1984,64 @@ class _LinePainter extends CustomPainter {
         top + priceH,
       );
     }
-    _text(canvas, Offset(left, size.height - 14), firstLabel, labelColor, 9);
-    _text(canvas, Offset(left + w - lastLabel.length * 5.2, size.height - 14),
-        lastLabel, labelColor, 9);
+    // 十字光标：竖线取该分钟，水平线取该分钟价格；读数贴图像内侧边缘。
+    if (selected != null && selected! >= 0 && selected! < points.length) {
+      final cx = x(selected!);
+      final cy = y(points[selected!]);
+      final cross = Paint()
+        ..color = crossColor
+        ..strokeWidth = 0.8;
+      canvas.drawLine(Offset(cx, top), Offset(cx, top + priceH), cross);
+      canvas.drawLine(Offset(left, cy), Offset(left + w, cy), cross);
+      final pct = baseline > 0 ? (points[selected!] / baseline - 1) * 100 : 0.0;
+      final reading = TextPainter(
+        text: TextSpan(
+          text: '${_formatPrice(points[selected!], digits)}\n'
+              '${pct >= 0 ? '+' : ''}${pct.toStringAsFixed(2)}%',
+          style: TextStyle(
+            color: labelColor,
+            fontSize: 10,
+            height: 1.35,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        textAlign: TextAlign.center,
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final boxW = reading.width + 10;
+      final boxH = reading.height + 8;
+      final panelOnRight = selected! < points.length / 2;
+      final boxX = panelOnRight ? left + w - boxW - 4 : left + 4;
+      final boxY = (cy - boxH / 2).clamp(top + 2, top + priceH - boxH - 2);
+      final box = RRect.fromRectAndRadius(
+        Rect.fromLTWH(boxX, boxY, boxW, boxH),
+        const Radius.circular(4),
+      );
+      canvas.drawRRect(box, Paint()..color = surfaceColor);
+      canvas.drawRRect(
+        box,
+        Paint()
+          ..color = gridColor
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.8,
+      );
+      reading.paint(canvas, Offset(boxX + 5, boxY + 4));
+    }
+    if (selected != null && selectedTime != null) {
+      final raw = selectedTime!;
+      final label = raw.length > 5 ? raw.substring(raw.length - 5) : raw;
+      _text(
+        canvas,
+        Offset(left + (w - label.length * 5.2) / 2, size.height - 14),
+        label,
+        labelColor,
+        9,
+      );
+    } else {
+      _text(canvas, Offset(left, size.height - 14), firstLabel, labelColor, 9);
+      _text(canvas, Offset(left + w - lastLabel.length * 5.2, size.height - 14),
+          lastLabel, labelColor, 9);
+    }
   }
 
   /// 以昨收价切分分时线：线段整体在 0 轴上方画红、下方画绿，
@@ -1947,7 +2122,13 @@ class _LinePainter extends CustomPainter {
       old.points != points ||
       old.average != average ||
       old.volumes != volumes ||
-      old.baseline != baseline;
+      old.baseline != baseline ||
+      old.showAverage != showAverage ||
+      old.averageColor != averageColor ||
+      old.selected != selected ||
+      old.selectedTime != selectedTime ||
+      old.crossColor != crossColor ||
+      old.surfaceColor != surfaceColor;
 }
 
 class _MacdPainter extends CustomPainter {
@@ -2563,16 +2744,27 @@ class _ChartSettingsDialogState extends State<_ChartSettingsDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              _toggleChip(tr('均线'), _showMa, 'finance-chart-toggle-ma',
-                  () => setState(() => _showMa = !_showMa)),
-              if (_showMa)
-                _paramFields(_ma, <String>['MA1', 'MA2', 'MA3'], 'ma'),
-              const SizedBox(height: 8),
               _toggleChip(
                   tr('均价线'),
                   _showAverage,
                   'finance-chart-toggle-average',
                   () => setState(() => _showAverage = !_showAverage)),
+              const SizedBox(height: 8),
+              _toggleChip(
+                  '${tr('MACDFS')} 2倍率（DIFF-DEA）',
+                  _showMacdFs,
+                  'finance-chart-toggle-macdfs',
+                  () => setState(() => _showMacdFs = !_showMacdFs)),
+              if (_showMacdFs)
+                _paramFields(
+                    <TextEditingController>[_fsFast, _fsSlow, _fsSignal],
+                    <String>[tr('快线'), tr('慢线'), tr('信号')],
+                    'macdfs'),
+              const SizedBox(height: 8),
+              _toggleChip(tr('均线'), _showMa, 'finance-chart-toggle-ma',
+                  () => setState(() => _showMa = !_showMa)),
+              if (_showMa)
+                _paramFields(_ma, <String>['MA1', 'MA2', 'MA3'], 'ma'),
               const SizedBox(height: 8),
               _toggleChip(
                   '${tr('MACD')} 2倍率（DIFF-DEA）',
@@ -2588,17 +2780,6 @@ class _ChartSettingsDialogState extends State<_ChartSettingsDialog> {
               if (_showKdj)
                 _paramFields(<TextEditingController>[_kdjN, _kdjM1, _kdjM2],
                     <String>[tr('周期'), tr('K 平滑'), tr('D 平滑')], 'kdj'),
-              const SizedBox(height: 8),
-              _toggleChip(
-                  '${tr('MACDFS')} 2倍率（DIFF-DEA）',
-                  _showMacdFs,
-                  'finance-chart-toggle-macdfs',
-                  () => setState(() => _showMacdFs = !_showMacdFs)),
-              if (_showMacdFs)
-                _paramFields(
-                    <TextEditingController>[_fsFast, _fsSlow, _fsSignal],
-                    <String>[tr('快线'), tr('慢线'), tr('信号')],
-                    'macdfs'),
               const SizedBox(height: 12),
               _candleStyleRow(
                 tr('看涨'),

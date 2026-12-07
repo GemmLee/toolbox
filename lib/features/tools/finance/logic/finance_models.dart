@@ -441,6 +441,7 @@ class BacktestResult {
     required this.volatility,
     required this.sharpe,
     required this.totalReturn,
+    this.drawdownSpan,
   });
 
   final List<BacktestPoint> points;
@@ -450,6 +451,50 @@ class BacktestResult {
   final double volatility;
   final double sharpe;
   final double totalReturn;
+
+  /// 最大回撤发生的区间（峰值→谷底→修复），无回撤时为 null。
+  final DrawdownSpan? drawdownSpan;
+}
+
+/// 最大回撤区间：[peak] 为回撤前净值高点，[trough] 为最大回撤谷底，
+/// [recovery] 为净值首次回到该高点的下标（尚未修复则为 null）。
+@immutable
+class DrawdownSpan {
+  const DrawdownSpan({
+    required this.peak,
+    required this.trough,
+    this.recovery,
+  });
+
+  final int peak;
+  final int trough;
+  final int? recovery;
+}
+
+/// 从净值序列中定位最大回撤区间，供图表着色与文字标注复用。
+DrawdownSpan? findMaxDrawdownSpan(List<BacktestPoint> points) {
+  if (points.isEmpty) return null;
+  var trough = 0;
+  for (var i = 1; i < points.length; i++) {
+    if (points[i].drawdown < points[trough].drawdown) trough = i;
+  }
+  if (points[trough].drawdown >= -1e-9) return null;
+  var peak = trough;
+  for (var i = trough; i >= 0; i--) {
+    if (points[i].drawdown >= -1e-9) {
+      peak = i;
+      break;
+    }
+  }
+  final target = points[peak].value;
+  int? recovery;
+  for (var i = trough + 1; i < points.length; i++) {
+    if (points[i].value >= target - 1e-9) {
+      recovery = i;
+      break;
+    }
+  }
+  return DrawdownSpan(peak: peak, trough: trough, recovery: recovery);
 }
 
 /// 分时的一分钟点。
@@ -774,6 +819,7 @@ BacktestResult runBacktest({
     volatility: volatility,
     sharpe: sharpe,
     totalReturn: totalReturn * 100,
+    drawdownSpan: findMaxDrawdownSpan(points),
   );
 }
 

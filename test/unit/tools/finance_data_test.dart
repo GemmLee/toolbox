@@ -317,6 +317,32 @@ void main() {
     expect(result.totalReturn, greaterThan(0));
   });
 
+  test('最大回撤区间定位峰值、谷底与修复点', () {
+    final points = <BacktestPoint>[
+      const BacktestPoint(date: 'd0', value: 1.00, drawdown: 0),
+      const BacktestPoint(date: 'd1', value: 1.20, drawdown: 0),
+      const BacktestPoint(date: 'd2', value: 0.90, drawdown: -0.25),
+      const BacktestPoint(date: 'd3', value: 0.80, drawdown: -0.3333),
+      const BacktestPoint(date: 'd4', value: 1.10, drawdown: -0.0833),
+      const BacktestPoint(date: 'd5', value: 1.25, drawdown: 0),
+    ];
+    final span = findMaxDrawdownSpan(points);
+    expect(span, isNotNull);
+    expect(span!.peak, 1);
+    expect(span.trough, 3);
+    expect(span.recovery, 5);
+    expect(
+      findMaxDrawdownSpan(const <BacktestPoint>[
+        BacktestPoint(date: 'd0', value: 1, drawdown: 0),
+        BacktestPoint(date: 'd1', value: 1.1, drawdown: 0),
+      ]),
+      isNull,
+    );
+    final unfinished = findMaxDrawdownSpan(points.sublist(0, 5));
+    expect(unfinished, isNotNull);
+    expect(unfinished!.recovery, isNull);
+  });
+
   test('MACD 与 KDJ 指标按参数产出有限序列', () {
     final closes = List<double>.generate(
       40,
