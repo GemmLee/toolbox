@@ -149,6 +149,8 @@ void main() {
     // 指标与样式面板：底部两项分别设置涨跌配色与空心/实心，布局紧凑。
     await tester.tap(find.byKey(const ValueKey('finance-chart-settings')));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('finance-chart-params')));
+    await tester.pumpAndSettle();
     expect(find.text('看涨'), findsOneWidget);
     expect(find.text('看跌'), findsOneWidget);
     expect(find.text('空心'), findsNWidgets(2));
@@ -168,11 +170,13 @@ void main() {
     expect(find.text('市场概览'), findsOneWidget);
     expect(find.textContaining('上涨 3000 家'), findsOneWidget);
     expect(find.textContaining('沪深300ETF'), findsOneWidget);
-    expect(find.text('成交额历史'), findsOneWidget);
+    expect(find.text('成交额'), findsOneWidget);
     expect(find.text('市场风格'), findsNothing);
     expect(find.byKey(const ValueKey('finance-breadth-chart')), findsOneWidget);
     expect(
-        find.byKey(const ValueKey('finance-breadth-series')), findsOneWidget);
+        find.byKey(const ValueKey('finance-breadth-tag-up')), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('finance-breadth-tag-down')), findsOneWidget);
 
     // 柱状图点选某一天后，下方读数切换到对应日期。
     final chartRect =

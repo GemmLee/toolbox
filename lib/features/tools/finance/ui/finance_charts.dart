@@ -27,6 +27,8 @@ class FinanceChartSettings {
     this.macdFast = 12,
     this.macdSlow = 26,
     this.macdSignal = 9,
+    this.macdScale = 1,
+    this.macdFsScale = 1,
     this.kdjN = 9,
     this.kdjM1 = 3,
     this.kdjM2 = 3,
@@ -47,6 +49,10 @@ class FinanceChartSettings {
   final int macdFast;
   final int macdSlow;
   final int macdSignal;
+
+  /// MACD / MACDFS 红绿柱高度倍率，只影响柱子，不改 DIFF/DEA 数值。
+  final double macdScale;
+  final double macdFsScale;
   final int kdjN;
   final int kdjM1;
   final int kdjM2;
@@ -65,6 +71,8 @@ class FinanceChartSettings {
         'macdFast': macdFast,
         'macdSlow': macdSlow,
         'macdSignal': macdSignal,
+        'macdScale': macdScale,
+        'macdFsScale': macdFsScale,
         'kdjN': kdjN,
         'kdjM1': kdjM1,
         'kdjM2': kdjM2,
@@ -77,6 +85,12 @@ class FinanceChartSettings {
 
   static int _int(dynamic value, int fallback) =>
       (value is num ? value.toInt() : int.tryParse(value?.toString() ?? '')) ??
+      fallback;
+
+  static double _double(dynamic value, double fallback) =>
+      (value is num
+          ? value.toDouble()
+          : double.tryParse(value?.toString() ?? '')) ??
       fallback;
 
   static List<int> _periods(dynamic value) {
@@ -96,6 +110,8 @@ class FinanceChartSettings {
         macdFast: _int(json['macdFast'], 12).clamp(2, 100),
         macdSlow: _int(json['macdSlow'], 26).clamp(3, 200),
         macdSignal: _int(json['macdSignal'], 9).clamp(2, 100),
+        macdScale: _double(json['macdScale'], 1).clamp(0.2, 8.0),
+        macdFsScale: _double(json['macdFsScale'], 1).clamp(0.2, 8.0),
         kdjN: _int(json['kdjN'], 9).clamp(2, 100),
         kdjM1: _int(json['kdjM1'], 3).clamp(1, 100),
         kdjM2: _int(json['kdjM2'], 3).clamp(1, 100),
@@ -136,6 +152,25 @@ class FinanceChartSettings {
 
 /// K 线横轴只保留月日，省去年份。
 String _shortDate(String date) => date.length >= 10 ? date.substring(5) : date;
+
+/// 低价标的（如红利低波 ETF）波动主要体现在小数点后两三位，纵轴显示三位。
+int _priceDigits(Iterable<double> values) {
+  var max = 0.0;
+  for (final value in values) {
+    if (value.abs() > max) max = value.abs();
+  }
+  if (max >= 1000) return 0;
+  return max < 10 ? 3 : 2;
+}
+
+String _formatPrice(double value, int digits) =>
+    value.toStringAsFixed(digits > 2 && value.abs() >= 10 ? 2 : digits);
+
+String _formatVolume(double value) {
+  if (value >= 1e8) return '${(value / 1e8).toStringAsFixed(2)}亿';
+  if (value >= 1e4) return '${(value / 1e4).toStringAsFixed(2)}万';
+  return value.toStringAsFixed(0);
+}
 
 /// 顶部数据时点条：显示数据自身日期，而不是「刚才取数」的时间。
 class FinanceDataStamp extends StatelessWidget {
@@ -347,8 +382,8 @@ class _TurnoverPainter extends CustomPainter {
     final chartH = size.height - top - bottom;
     if (chartW <= 0 || chartH <= 0) return;
     final max = points.map((p) => p.close).reduce((a, b) => a > b ? a : b);
-    final min = points.map((p) => p.close).reduce((a, b) => a < b ? a : b);
-    final base = min < 0 ? 0.0 : min * 0.85;
+    // 成交额纵轴固定从 0 起，避免放大区间波动造成误读。
+    const base = 0.0;
     final span = (max - base).abs() < 1e-6 ? 1.0 : max - base;
     final slot = chartW / points.length;
     final barWidth = slot.clamp(1.0, 12.0);
@@ -797,6 +832,7 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
   double? _visibleLow;
   int _windowStart = 0;
   int _windowEnd = 0;
+  int? _selectedCandle;
   bool _loading = true;
   bool _stale = false;
   DateTime? _asOf;
@@ -853,6 +889,7 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
     setState(() {
       _windowStart = 0;
       _windowEnd = 0;
+      _selectedCandle = null;
       _visibleHigh = null;
       _visibleLow = null;
       _history = result.data;
@@ -992,7 +1029,9 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        _rangeRow(high, low),
+        _rangeRow(high, low,
+            digits:
+                _priceDigits([...prices, ..._trends.map((p) => p.average)])),
         SizedBox(
           height: 250,
           child: CustomPaint(
@@ -1013,7 +1052,7 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
         ),
         if (_settings.showMacdFs) ...<Widget>[
           const SizedBox(height: 4),
-          _macdPane(macdFs, tr('MACDFS')),
+          _macdPane(macdFs, tr('MACDFS'), scale: _settings.macdFsScale),
         ],
       ],
     );
@@ -1029,11 +1068,24 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
     final closes = _history.map((p) => p.close).toList(growable: false);
     final visibleCloses = _inWindow(closes);
     final visibleHistory = _inWindow(_history);
+    final digits = _priceDigits([
+      ...visibleHistory.expand((p) => <double>[p.high, p.low]),
+      ...visibleCloses,
+    ]);
+    // 选中的 K 线落在当前窗口内时，下方成交量与指标都跟着显示选中值。
+    int? selectedInWindow;
+    final selected = _selectedCandle;
+    if (selected != null &&
+        visibleHistory.isNotEmpty &&
+        selected >= _windowStart &&
+        selected < _windowStart + visibleHistory.length) {
+      selectedInWindow = selected - _windowStart;
+    }
     final maColors = <Color>[_difColor, _deaColor, _jColor];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        _rangeRow(_visibleHigh, _visibleLow),
+        _rangeRow(_visibleHigh, _visibleLow, digits: digits),
         if (_settings.showMa)
           Row(
             children: <Widget>[
@@ -1048,10 +1100,16 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
           ),
         const SizedBox(height: 2),
         SizedBox(
-          height: 250,
+          height: 230,
           child: FinanceCandleChart(
             points: _history,
             settings: _settings,
+            priceDigits: digits,
+            onSelectedChanged: (index) {
+              if (mounted && index != _selectedCandle) {
+                setState(() => _selectedCandle = index);
+              }
+            },
             onRangeChanged: (high, low) {
               if (!mounted) return;
               setState(() {
@@ -1070,6 +1128,8 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
             },
           ),
         ),
+        const SizedBox(height: 4),
+        _volumePane(visibleHistory, selectedInWindow),
         if (_settings.showMacd) ...<Widget>[
           const SizedBox(height: 4),
           _macdPane(
@@ -1080,6 +1140,8 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
               signal: _settings.macdSignal,
             ),
             'MACD',
+            scale: _settings.macdScale,
+            selected: selectedInWindow,
           ),
         ],
         if (_settings.showKdj) ...<Widget>[
@@ -1091,6 +1153,7 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
               m1: _settings.kdjM1,
               m2: _settings.kdjM2,
             ),
+            selected: selectedInWindow,
           ),
         ],
       ],
@@ -1105,11 +1168,11 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
     return end > start ? source.sublist(start, end) : source;
   }
 
-  Widget _rangeRow(double? high, double? low) => Padding(
+  Widget _rangeRow(double? high, double? low, {int digits = 2}) => Padding(
         padding: const EdgeInsets.only(bottom: 4, left: 8),
         child: Text(
-          '${tr('高')} ${high == null ? '--' : high.toStringAsFixed(2)}   '
-          '${tr('低')} ${low == null ? '--' : low.toStringAsFixed(2)}',
+          '${tr('高')} ${high == null ? '--' : _formatPrice(high, digits)}   '
+          '${tr('低')} ${low == null ? '--' : _formatPrice(low, digits)}',
           style: TextStyle(
             fontSize: 11.5,
             color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -1117,8 +1180,62 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
         ),
       );
 
-  Widget _macdPane(List<MacdPoint> values, String label) {
-    final last = values.isEmpty ? null : values.last;
+  /// 成交量副图：标题加粗置顶，数值跟在标题后；选中 K 线时读选中日。
+  Widget _volumePane(List<FinanceHistoryPoint> points, int? selected) {
+    final theme = Theme.of(context);
+    final index = selected != null && selected < points.length
+        ? selected
+        : (points.isEmpty ? null : points.length - 1);
+    final point = index == null ? null : points[index];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            Text(tr('成交量'),
+                style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    color: theme.colorScheme.onSurfaceVariant)),
+            const SizedBox(width: 8),
+            if (point != null)
+              _metric(
+                tr('量'),
+                _formatVolume(point.volume),
+                point.close >= point.open
+                    ? _settings.upColor
+                    : _settings.downColor,
+              ),
+          ],
+        ),
+        const SizedBox(height: 2),
+        SizedBox(
+          height: 52,
+          child: CustomPaint(
+            size: Size.infinite,
+            painter: _VolumePainter(
+              points: points,
+              selected: index,
+              upColor: _settings.upColor,
+              downColor: _settings.downColor,
+              gridColor: theme.colorScheme.outlineVariant.withOpacity(0.45),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _macdPane(
+    List<MacdPoint> values,
+    String label, {
+    double scale = 1,
+    int? selected,
+  }) {
+    final index = selected != null && selected < values.length
+        ? selected
+        : (values.isEmpty ? null : values.length - 1);
+    final current = index == null ? null : values[index];
     final theme = Theme.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1131,13 +1248,13 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
                     fontWeight: FontWeight.w700,
                     color: theme.colorScheme.onSurfaceVariant)),
             const SizedBox(width: 8),
-            if (last != null) ...<Widget>[
-              _metric(tr('MACD'), last.histogram.toStringAsFixed(2),
+            if (current != null) ...<Widget>[
+              _metric(tr('MACD'), current.histogram.toStringAsFixed(2),
                   theme.colorScheme.onSurfaceVariant),
               const SizedBox(width: 8),
-              _metric('DIFF', last.dif.toStringAsFixed(2), _difColor),
+              _metric('DIFF', current.dif.toStringAsFixed(2), _difColor),
               const SizedBox(width: 8),
-              _metric('DEA', last.dea.toStringAsFixed(2), _deaColor),
+              _metric('DEA', current.dea.toStringAsFixed(2), _deaColor),
             ],
           ],
         ),
@@ -1148,6 +1265,8 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
             size: Size.infinite,
             painter: _MacdPainter(
               values: values,
+              selected: index,
+              scale: scale,
               upColor: _settings.upColor,
               downColor: _settings.downColor,
               difColor: _difColor,
@@ -1160,8 +1279,11 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
     );
   }
 
-  Widget _kdjPane(List<KdjPoint> values) {
-    final last = values.isEmpty ? null : values.last;
+  Widget _kdjPane(List<KdjPoint> values, {int? selected}) {
+    final index = selected != null && selected < values.length
+        ? selected
+        : (values.isEmpty ? null : values.length - 1);
+    final current = index == null ? null : values[index];
     final theme = Theme.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1174,12 +1296,12 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
                     fontWeight: FontWeight.w700,
                     color: theme.colorScheme.onSurfaceVariant)),
             const SizedBox(width: 8),
-            if (last != null) ...<Widget>[
-              _metric('K', last.k.toStringAsFixed(1), _kColor),
+            if (current != null) ...<Widget>[
+              _metric('K', current.k.toStringAsFixed(1), _kColor),
               const SizedBox(width: 8),
-              _metric('D', last.d.toStringAsFixed(1), _dColor),
+              _metric('D', current.d.toStringAsFixed(1), _dColor),
               const SizedBox(width: 8),
-              _metric('J', last.j.toStringAsFixed(1), _jColor),
+              _metric('J', current.j.toStringAsFixed(1), _jColor),
             ],
           ],
         ),
@@ -1190,6 +1312,7 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
             size: Size.infinite,
             painter: _KdjPainter(
               values: values,
+              selected: index,
               kColor: _kColor,
               dColor: _dColor,
               jColor: _jColor,
@@ -1237,17 +1360,19 @@ class FinanceCandleChart extends StatefulWidget {
   const FinanceCandleChart({
     super.key,
     required this.points,
-    this.showVolume = true,
     this.settings = const FinanceChartSettings(),
+    this.priceDigits = 2,
     this.onRangeChanged,
     this.onWindowChanged,
+    this.onSelectedChanged,
   });
 
   final List<FinanceHistoryPoint> points;
-  final bool showVolume;
   final FinanceChartSettings settings;
+  final int priceDigits;
   final void Function(double high, double low)? onRangeChanged;
   final void Function(int start, int end)? onWindowChanged;
+  final void Function(int?)? onSelectedChanged;
 
   @override
   State<FinanceCandleChart> createState() => _FinanceCandleChartState();
@@ -1311,7 +1436,10 @@ class _FinanceCandleChartState extends State<FinanceCandleChart> {
     final slot = chartW / window.length;
     final index = ((dx - left) / slot).floor();
     if (index < 0 || index >= window.length) return;
-    setState(() => _selected = _start + index);
+    final next = _start + index;
+    if (next == _selected) return;
+    setState(() => _selected = next);
+    widget.onSelectedChanged?.call(next);
   }
 
   int _clampVisible(int value) => value.clamp(
@@ -1452,8 +1580,8 @@ class _FinanceCandleChartState extends State<FinanceCandleChart> {
                     maLines: <List<double?>>[
                       for (final line in mas) slice(line),
                     ],
-                    showVolume: widget.showVolume,
                     showMa: widget.settings.showMa,
+                    priceDigits: widget.priceDigits,
                     hollowUp: widget.settings.hollowUp,
                     hollowDown: widget.settings.hollowDown,
                     upColor: widget.settings.upColor,
@@ -1521,6 +1649,7 @@ class _LinePainter extends CustomPainter {
     final span = (max - min).abs() < 1e-6 ? 1.0 : max - min;
     min -= span * 0.06;
     max += span * 0.06;
+    final digits = _priceDigits(all);
     double x(int i) =>
         left + (points.length == 1 ? w / 2 : i / (points.length - 1) * w);
     double y(double v) =>
@@ -1534,7 +1663,7 @@ class _LinePainter extends CustomPainter {
         Paint()..color = gridColor,
       );
       _text(canvas, Offset(left + w + 5, y(value) - 6),
-          value.toStringAsFixed(2), labelColor, 9);
+          _formatPrice(value, digits), labelColor, 9);
     }
     if (baseline > 0) {
       canvas.drawLine(
@@ -1558,6 +1687,9 @@ class _LinePainter extends CustomPainter {
       for (var i = 0; i < points.length; i++) {
         final volume = i < volumes.length ? volumes[i] : 0;
         final barH = (volume / maxVol * volH).clamp(0.0, volH);
+        // 分时成交量按该分钟相对上一分钟（首分钟相对昨收）的涨跌着色。
+        final previous = i > 0 ? points[i - 1] : baseline;
+        final rising = points[i] >= previous;
         canvas.drawRect(
           Rect.fromLTWH(
             x(i) - body / 2,
@@ -1565,9 +1697,7 @@ class _LinePainter extends CustomPainter {
             body,
             barH,
           ),
-          Paint()
-            ..color =
-                (points[i] >= baseline ? upColor : downColor).withOpacity(0.45),
+          Paint()..color = (rising ? upColor : downColor).withOpacity(0.55),
         );
       }
       _text(canvas, Offset(left + 2, volTop + 1), tr('成交量'), labelColor, 8);
@@ -1586,7 +1716,7 @@ class _LinePainter extends CustomPainter {
       _drawExtremeAnnotation(
         canvas,
         Offset(x(highIndex), y(points[highIndex])),
-        points[highIndex].toStringAsFixed(2),
+        _formatPrice(points[highIndex], digits),
         labelColor,
         left,
         left + w,
@@ -1596,7 +1726,7 @@ class _LinePainter extends CustomPainter {
       _drawExtremeAnnotation(
         canvas,
         Offset(x(lowIndex), y(points[lowIndex])),
-        points[lowIndex].toStringAsFixed(2),
+        _formatPrice(points[lowIndex], digits),
         labelColor,
         left,
         left + w,
@@ -1693,6 +1823,8 @@ class _LinePainter extends CustomPainter {
 class _MacdPainter extends CustomPainter {
   _MacdPainter({
     required this.values,
+    this.selected,
+    this.scale = 1,
     required this.upColor,
     required this.downColor,
     required this.difColor,
@@ -1701,6 +1833,8 @@ class _MacdPainter extends CustomPainter {
   });
 
   final List<MacdPoint> values;
+  final int? selected;
+  final double scale;
   final Color upColor;
   final Color downColor;
   final Color difColor;
@@ -1721,7 +1855,7 @@ class _MacdPainter extends CustomPainter {
       for (final value in <double>[
         point.dif.abs(),
         point.dea.abs(),
-        point.histogram.abs() / 2,
+        point.histogram.abs() / 2 * scale,
       ]) {
         if (value > maxAbs) maxAbs = value;
       }
@@ -1741,7 +1875,7 @@ class _MacdPainter extends CustomPainter {
       );
     }
     for (var i = 0; i < values.length; i++) {
-      final value = values[i].histogram / 2;
+      final value = values[i].histogram / 2 * scale;
       final base = zeroY;
       final target = y(value);
       canvas.drawRect(
@@ -1775,11 +1909,23 @@ class _MacdPainter extends CustomPainter {
 
     line((point) => point.dif, difColor);
     line((point) => point.dea, deaColor);
+    if (selected != null && selected! >= 0 && selected! < values.length) {
+      final cx = left + selected! * slot + slot / 2;
+      canvas.drawLine(
+        Offset(cx, top),
+        Offset(cx, top + h),
+        Paint()
+          ..color = gridColor
+          ..strokeWidth = 1,
+      );
+    }
   }
 
   @override
   bool shouldRepaint(_MacdPainter old) =>
       old.values != values ||
+      old.selected != selected ||
+      old.scale != scale ||
       old.upColor != upColor ||
       old.downColor != downColor ||
       old.difColor != difColor ||
@@ -1789,6 +1935,7 @@ class _MacdPainter extends CustomPainter {
 class _KdjPainter extends CustomPainter {
   _KdjPainter({
     required this.values,
+    this.selected,
     required this.kColor,
     required this.dColor,
     required this.jColor,
@@ -1796,6 +1943,7 @@ class _KdjPainter extends CustomPainter {
   });
 
   final List<KdjPoint> values;
+  final int? selected;
   final Color kColor;
   final Color dColor;
   final Color jColor;
@@ -1841,14 +1989,98 @@ class _KdjPainter extends CustomPainter {
     line((point) => point.k, kColor);
     line((point) => point.d, dColor);
     line((point) => point.j, jColor);
+    if (selected != null && selected! >= 0 && selected! < values.length) {
+      final cx = left + selected! * slot + slot / 2;
+      canvas.drawLine(
+        Offset(cx, top),
+        Offset(cx, top + h),
+        Paint()
+          ..color = gridColor
+          ..strokeWidth = 1,
+      );
+    }
   }
 
   @override
   bool shouldRepaint(_KdjPainter old) =>
       old.values != values ||
+      old.selected != selected ||
       old.kColor != kColor ||
       old.dColor != dColor ||
-      old.jColor != jColor;
+      old.jColor != jColor ||
+      old.gridColor != gridColor;
+}
+
+/// 成交量独立副图：柱色按当日涨跌，选中 K 线时画同步竖线。
+class _VolumePainter extends CustomPainter {
+  _VolumePainter({
+    required this.points,
+    required this.selected,
+    required this.upColor,
+    required this.downColor,
+    required this.gridColor,
+  });
+
+  final List<FinanceHistoryPoint> points;
+  final int? selected;
+  final Color upColor;
+  final Color downColor;
+  final Color gridColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const left = 8.0;
+    const right = 52.0;
+    const top = 4.0;
+    const bottom = 6.0;
+    final w = size.width - left - right;
+    final h = size.height - top - bottom;
+    if (points.isEmpty || w <= 0 || h <= 0) return;
+
+    final slot = w / points.length;
+    final body = (slot * 0.72).clamp(0.6, 9.0);
+    final maxVol = points.map((p) => p.volume).reduce((a, b) => a > b ? a : b);
+    canvas.drawLine(
+      Offset(left, top + h),
+      Offset(left + w, top + h),
+      Paint()..color = gridColor,
+    );
+    if (maxVol > 0) {
+      for (var i = 0; i < points.length; i++) {
+        final point = points[i];
+        final barH = (point.volume / maxVol * h).clamp(0.0, h);
+        canvas.drawRect(
+          Rect.fromLTWH(
+            left + i * slot + (slot - body) / 2,
+            top + h - barH,
+            body,
+            barH,
+          ),
+          Paint()
+            ..color = (point.close >= point.open ? upColor : downColor)
+                .withOpacity(0.55),
+        );
+      }
+    }
+    if (selected != null && selected! >= 0 && selected! < points.length) {
+      final cx = left + selected! * slot + slot / 2;
+      canvas.drawLine(
+        Offset(cx, top),
+        Offset(cx, top + h),
+        Paint()
+          ..color = gridColor
+          ..strokeWidth = 1,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_VolumePainter old) =>
+      old.points != points ||
+      old.selected != selected ||
+      old.upColor != upColor ||
+      old.downColor != downColor ||
+      old.gridColor != gridColor;
 }
 
 class _CandlePainter extends CustomPainter {
@@ -1856,8 +2088,8 @@ class _CandlePainter extends CustomPainter {
     required this.points,
     required this.selected,
     required this.maLines,
-    required this.showVolume,
     required this.showMa,
+    required this.priceDigits,
     required this.hollowUp,
     required this.hollowDown,
     required this.upColor,
@@ -1872,8 +2104,8 @@ class _CandlePainter extends CustomPainter {
   final List<FinanceHistoryPoint> points;
   final int? selected;
   final List<List<double?>> maLines;
-  final bool showVolume;
   final bool showMa;
+  final int priceDigits;
   final bool hollowUp;
   final bool hollowDown;
   final Color upColor;
@@ -1897,9 +2129,7 @@ class _CandlePainter extends CustomPainter {
       return;
     }
 
-    final volH = showVolume ? h * 0.18 : 0.0;
-    final priceH = h - volH - (showVolume ? 6 : 0);
-    final priceBottom = top + priceH;
+    final priceH = h;
 
     var min = points.map((p) => p.low).reduce((a, b) => a < b ? a : b);
     var max = points.map((p) => p.high).reduce((a, b) => a > b ? a : b);
@@ -1920,7 +2150,8 @@ class _CandlePainter extends CustomPainter {
     double y(double v) =>
         top + priceH - ((v - min) / (max - min)).clamp(0.0, 1.0) * priceH;
     final slot = w / points.length;
-    final body = slot.clamp(1.2, 9.0);
+    // 相邻 K 线之间留一点空隙，最窄时仍保证有一像素。
+    final body = (slot * 0.72).clamp(0.6, 9.0);
 
     // 价格网格与刻度
     for (var i = 0; i <= 3; i++) {
@@ -1931,7 +2162,7 @@ class _CandlePainter extends CustomPainter {
         Paint()..color = gridColor,
       );
       _text(canvas, Offset(left + w + 5, y(value) - 6),
-          value.toStringAsFixed(value >= 1000 ? 0 : 2), labelColor, 9);
+          _formatPrice(value, priceDigits), labelColor, 9);
     }
 
     // K 线实体与影线
@@ -2006,36 +2237,6 @@ class _CandlePainter extends CustomPainter {
       }
     }
 
-    // 成交量副图
-    if (showVolume) {
-      final volTop = priceBottom + 6;
-      final maxVol =
-          points.map((p) => p.volume).reduce((a, b) => a > b ? a : b);
-      canvas.drawLine(
-        Offset(left, volTop + volH),
-        Offset(left + w, volTop + volH),
-        Paint()..color = gridColor,
-      );
-      if (maxVol > 0) {
-        for (var i = 0; i < points.length; i++) {
-          final point = points[i];
-          final barH = (point.volume / maxVol * volH).clamp(0.0, volH);
-          canvas.drawRect(
-            Rect.fromLTWH(
-              left + i * slot + (slot - body) / 2,
-              volTop + volH - barH,
-              body,
-              barH,
-            ),
-            Paint()
-              ..color = (point.close >= point.open ? upColor : downColor)
-                  .withOpacity(0.55),
-          );
-        }
-      }
-      _text(canvas, Offset(left + 2, volTop + 1), tr('成交量'), labelColor, 8);
-    }
-
     // 可视区最高/最低：从极值点引出短水平线，在图内标注数值。
     if (points.isNotEmpty) {
       var highIndex = 0;
@@ -2044,11 +2245,10 @@ class _CandlePainter extends CustomPainter {
         if (points[i].high > points[highIndex].high) highIndex = i;
         if (points[i].low < points[lowIndex].low) lowIndex = i;
       }
-      final digits = points[highIndex].high >= 1000 ? 0 : 2;
       _drawExtremeAnnotation(
         canvas,
         Offset(left + highIndex * slot + slot / 2, y(points[highIndex].high)),
-        points[highIndex].high.toStringAsFixed(digits),
+        _formatPrice(points[highIndex].high, priceDigits),
         labelColor,
         left,
         left + w,
@@ -2058,7 +2258,7 @@ class _CandlePainter extends CustomPainter {
       _drawExtremeAnnotation(
         canvas,
         Offset(left + lowIndex * slot + slot / 2, y(points[lowIndex].low)),
-        points[lowIndex].low.toStringAsFixed(digits),
+        _formatPrice(points[lowIndex].low, priceDigits),
         labelColor,
         left,
         left + w,
@@ -2080,10 +2280,10 @@ class _CandlePainter extends CustomPainter {
       final reading = TextPainter(
         text: TextSpan(
           text: '${current.date}\n'
-              '开 ${current.open.toStringAsFixed(2)}  '
-              '高 ${current.high.toStringAsFixed(2)}\n'
-              '低 ${current.low.toStringAsFixed(2)}  '
-              '收 ${current.close.toStringAsFixed(2)}',
+              '开 ${_formatPrice(current.open, priceDigits)}  '
+              '高 ${_formatPrice(current.high, priceDigits)}\n'
+              '低 ${_formatPrice(current.low, priceDigits)}  '
+              '收 ${_formatPrice(current.close, priceDigits)}',
           style: TextStyle(
             color: labelColor,
             fontSize: 9,
@@ -2144,8 +2344,8 @@ class _CandlePainter extends CustomPainter {
       old.points != points ||
       old.selected != selected ||
       old.maLines != maLines ||
-      old.showVolume != showVolume ||
       old.showMa != showMa ||
+      old.priceDigits != priceDigits ||
       old.hollowUp != hollowUp ||
       old.hollowDown != hollowDown ||
       old.upColor != upColor ||
@@ -2175,6 +2375,10 @@ class _ChartSettingsDialogState extends State<_ChartSettingsDialog> {
       TextEditingController(text: '${widget.initial.macdSlow}');
   late final TextEditingController _signal =
       TextEditingController(text: '${widget.initial.macdSignal}');
+  late final TextEditingController _macdScale =
+      TextEditingController(text: '${widget.initial.macdScale}');
+  late final TextEditingController _macdFsScale =
+      TextEditingController(text: '${widget.initial.macdFsScale}');
   late final TextEditingController _kdjN =
       TextEditingController(text: '${widget.initial.kdjN}');
   late final TextEditingController _kdjM1 =
@@ -2194,6 +2398,9 @@ class _ChartSettingsDialogState extends State<_ChartSettingsDialog> {
   int _number(TextEditingController controller, int fallback) =>
       int.tryParse(controller.text.trim()) ?? fallback;
 
+  double _decimal(TextEditingController controller, double fallback) =>
+      double.tryParse(controller.text.trim()) ?? fallback;
+
   @override
   void dispose() {
     for (final controller in _ma) {
@@ -2202,6 +2409,8 @@ class _ChartSettingsDialogState extends State<_ChartSettingsDialog> {
     _fast.dispose();
     _slow.dispose();
     _signal.dispose();
+    _macdScale.dispose();
+    _macdFsScale.dispose();
     _kdjN.dispose();
     _kdjM1.dispose();
     _kdjM2.dispose();
@@ -2223,50 +2432,13 @@ class _ChartSettingsDialogState extends State<_ChartSettingsDialog> {
           children: <Widget>[
             _switchRow(tr('显示均线'), _showMa,
                 (value) => setState(() => _showMa = value)),
-            _numberFields(
-              tr('均线'),
-              _ma,
-              <String>['MA1', 'MA2', 'MA3'],
-            ),
             _switchRow(tr('显示 MACD'), _showMacd,
                 (value) => setState(() => _showMacd = value)),
             _switchRow(tr('显示 KDJ'), _showKdj,
                 (value) => setState(() => _showKdj = value)),
             _switchRow(tr('显示 MACDFS'), _showMacdFs,
                 (value) => setState(() => _showMacdFs = value)),
-            _numberFields(tr('MACD 参数'), <TextEditingController>[
-              _fast,
-              _slow,
-              _signal,
-            ], <String>[
-              tr('快线'),
-              tr('慢线'),
-              tr('信号')
-            ]),
-            _numberFields(tr('KDJ 参数'), <TextEditingController>[
-              _kdjN,
-              _kdjM1,
-              _kdjM2,
-            ], <String>[
-              tr('周期'),
-              tr('K 平滑'),
-              tr('D 平滑')
-            ]),
-            const SizedBox(height: 4),
-            _candleStyleRow(
-              tr('看涨'),
-              _upColorValue,
-              _hollowUp,
-              (color) => setState(() => _upColorValue = color),
-              (hollow) => setState(() => _hollowUp = hollow),
-            ),
-            _candleStyleRow(
-              tr('看跌'),
-              _downColorValue,
-              _hollowDown,
-              (color) => setState(() => _downColorValue = color),
-              (hollow) => setState(() => _hollowDown = hollow),
-            ),
+            _paramExpander(),
           ],
         ),
       ),
@@ -2290,6 +2462,8 @@ class _ChartSettingsDialogState extends State<_ChartSettingsDialog> {
               macdFast: _number(_fast, 12).clamp(2, 100),
               macdSlow: _number(_slow, 26).clamp(3, 200),
               macdSignal: _number(_signal, 9).clamp(2, 100),
+              macdScale: _decimal(_macdScale, 1).clamp(0.2, 8.0),
+              macdFsScale: _decimal(_macdFsScale, 1).clamp(0.2, 8.0),
               kdjN: _number(_kdjN, 9).clamp(2, 100),
               kdjM1: _number(_kdjM1, 3).clamp(1, 100),
               kdjM2: _number(_kdjM2, 3).clamp(1, 100),
@@ -2304,6 +2478,62 @@ class _ChartSettingsDialogState extends State<_ChartSettingsDialog> {
       ],
     );
   }
+
+  /// 数值参数与样式收进可展开区域，默认收起，对话框更紧凑。
+  Widget _paramExpander() => ExpansionTile(
+        key: const ValueKey('finance-chart-params'),
+        title: Text(tr('参数设置'), style: const TextStyle(fontSize: 11.5)),
+        tilePadding: const EdgeInsets.symmetric(horizontal: 0),
+        childrenPadding: const EdgeInsets.only(top: 2),
+        dense: true,
+        children: <Widget>[
+          _numberFields(
+            tr('均线'),
+            _ma,
+            <String>['MA1', 'MA2', 'MA3'],
+          ),
+          _numberFields(tr('MACD 参数'), <TextEditingController>[
+            _fast,
+            _slow,
+            _signal,
+          ], <String>[
+            tr('快线'),
+            tr('慢线'),
+            tr('信号')
+          ]),
+          _numberFields(tr('MACD 倍率'), <TextEditingController>[
+            _macdScale,
+            _macdFsScale,
+          ], <String>[
+            tr('MACD'),
+            tr('MACDFS'),
+          ]),
+          _numberFields(tr('KDJ 参数'), <TextEditingController>[
+            _kdjN,
+            _kdjM1,
+            _kdjM2,
+          ], <String>[
+            tr('周期'),
+            tr('K 平滑'),
+            tr('D 平滑')
+          ]),
+          const SizedBox(height: 4),
+          _candleStyleRow(
+            tr('看涨'),
+            _upColorValue,
+            _hollowUp,
+            (color) => setState(() => _upColorValue = color),
+            (hollow) => setState(() => _hollowUp = hollow),
+          ),
+          _candleStyleRow(
+            tr('看跌'),
+            _downColorValue,
+            _hollowDown,
+            (color) => setState(() => _downColorValue = color),
+            (hollow) => setState(() => _hollowDown = hollow),
+          ),
+        ],
+      );
 
   Widget _switchRow(String label, bool value, ValueChanged<bool> onChanged) =>
       SizedBox(
@@ -2344,7 +2574,8 @@ class _ChartSettingsDialogState extends State<_ChartSettingsDialog> {
                   child: TextField(
                     key: ValueKey('finance-chart-field-$label-$i'),
                     controller: controllers[i],
-                    keyboardType: TextInputType.number,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
                     textAlign: TextAlign.center,
                     style: const TextStyle(fontSize: 11),
                     decoration: InputDecoration(
@@ -2399,7 +2630,8 @@ class _ChartSettingsDialogState extends State<_ChartSettingsDialog> {
               ),
             ),
             const SizedBox(width: 8),
-            Expanded(
+            SizedBox(
+              width: 112,
               child: MiniSegmented<bool>(
                 options: <MiniSegmentedOption<bool>>[
                   MiniSegmentedOption<bool>(
@@ -2417,6 +2649,7 @@ class _ChartSettingsDialogState extends State<_ChartSettingsDialog> {
                 onChanged: onHollow,
               ),
             ),
+            const Spacer(),
           ],
         ),
       );

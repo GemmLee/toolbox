@@ -98,6 +98,13 @@ const List<FinanceInstrument> kFinanceInstruments = <FinanceInstrument>[
       secid: '122.XAU',
       group: '全球与商品',
       session: FinanceSession.metal),
+  // 上期所沪铜主力连续；含夜盘，按全天窗口允许刷新。
+  FinanceInstrument(
+      id: 'cu',
+      name: '沪铜主连',
+      secid: '113.cum',
+      group: '全球与商品',
+      session: FinanceSession.metal),
 ];
 
 FinanceInstrument? instrumentById(String id) {

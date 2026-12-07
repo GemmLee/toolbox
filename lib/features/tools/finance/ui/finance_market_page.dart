@@ -217,7 +217,7 @@ class _FinanceMarketPageState extends State<FinanceMarketPage> {
     final history = _turnoverHistory;
     final latest = history.isEmpty ? 0 : history.last.close;
     return SectionCard(
-      title: tr('成交额历史'),
+      title: tr('成交额'),
       dense: true,
       children: <Widget>[
         Row(
@@ -283,29 +283,31 @@ class _FinanceMarketPageState extends State<FinanceMarketPage> {
       dense: true,
       children: <Widget>[
         Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
             Expanded(
-              child: Text(
+              child: _breadthTag(
                 trf('上涨 {n} 家', {'n': _totalUp}),
-                style: const TextStyle(fontSize: 13, color: _up),
+                _up,
+                'up',
+                TextAlign.left,
               ),
             ),
+            const SizedBox(width: 6),
             Expanded(
-              child: Text(
+              child: _breadthTag(
                 trf('平 {n}', {'n': _totalFlat}),
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 11.5,
-                  color: flatColor,
-                ),
+                flatColor,
+                'flat',
+                TextAlign.center,
               ),
             ),
+            const SizedBox(width: 6),
             Expanded(
-              child: Text(
+              child: _breadthTag(
                 trf('下跌 {n} 家', {'n': _totalDown}),
-                textAlign: TextAlign.right,
-                style: const TextStyle(fontSize: 13, color: _down),
+                _down,
+                'down',
+                TextAlign.right,
               ),
             ),
           ],
@@ -349,36 +351,39 @@ class _FinanceMarketPageState extends State<FinanceMarketPage> {
           height: 118,
           series: _breadthSeries,
         ),
-        Row(
-          children: <Widget>[
-            const Spacer(),
-            PopupMenuButton<String>(
-              key: const ValueKey('finance-breadth-series'),
-              tooltip: tr('选择展示项'),
-              icon: const Icon(Icons.tune, size: 17),
-              padding: EdgeInsets.zero,
-              constraints: compactIconConstraints,
-              onSelected: (value) => setState(() => _breadthSeries = value),
-              itemBuilder: (context) => <PopupMenuEntry<String>>[
-                for (final entry in <MapEntry<String, String>>[
-                  const MapEntry<String, String>('all', '全部'),
-                  const MapEntry<String, String>('up', '上涨'),
-                  const MapEntry<String, String>('flat', '平盘'),
-                  const MapEntry<String, String>('down', '下跌'),
-                ])
-                  PopupMenuItem<String>(
-                    value: entry.key,
-                    height: 36,
-                    child: Text(
-                      tr(entry.value),
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                  ),
-              ],
-            ),
-          ],
-        ),
       ],
+    );
+  }
+
+  /// 涨跌家数文字本身即筛选项：点击切换对应曲线，再点一次回到全部。
+  Widget _breadthTag(
+    String text,
+    Color color,
+    String series,
+    TextAlign align,
+  ) {
+    final selected = _breadthSeries == series;
+    return InkWell(
+      key: ValueKey('finance-breadth-tag-$series'),
+      onTap: () => setState(() => _breadthSeries = selected ? 'all' : series),
+      borderRadius: BorderRadius.circular(6),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+        decoration: BoxDecoration(
+          color: color.withOpacity(selected ? 0.18 : 0.07),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Text(
+          text,
+          textAlign: align,
+          maxLines: 1,
+          style: TextStyle(
+            fontSize: 12.5,
+            color: color,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+          ),
+        ),
+      ),
     );
   }
 
