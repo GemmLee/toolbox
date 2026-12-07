@@ -27,6 +27,9 @@ class FinanceChartSettings {
     this.macdFast = 12,
     this.macdSlow = 26,
     this.macdSignal = 9,
+    this.macdFsFast = 12,
+    this.macdFsSlow = 26,
+    this.macdFsSignal = 9,
     this.macdScale = 2,
     this.macdFsScale = 2,
     this.kdjN = 9,
@@ -49,6 +52,9 @@ class FinanceChartSettings {
   final int macdFast;
   final int macdSlow;
   final int macdSignal;
+  final int macdFsFast;
+  final int macdFsSlow;
+  final int macdFsSignal;
 
   /// MACD / MACDFS 红绿柱高度倍率，只影响柱子，不改 DIFF/DEA 数值。
   final double macdScale;
@@ -71,6 +77,9 @@ class FinanceChartSettings {
         'macdFast': macdFast,
         'macdSlow': macdSlow,
         'macdSignal': macdSignal,
+        'macdFsFast': macdFsFast,
+        'macdFsSlow': macdFsSlow,
+        'macdFsSignal': macdFsSignal,
         'macdScale': macdScale,
         'macdFsScale': macdFsScale,
         'kdjN': kdjN,
@@ -104,6 +113,13 @@ class FinanceChartSettings {
         macdFast: _int(json['macdFast'], 12).clamp(2, 100),
         macdSlow: _int(json['macdSlow'], 26).clamp(3, 200),
         macdSignal: _int(json['macdSignal'], 9).clamp(2, 100),
+        // 老偏好没有 MACDFS 独立参数，沿用原 MACD 参数保持表现不变。
+        macdFsFast:
+            _int(json['macdFsFast'], _int(json['macdFast'], 12)).clamp(2, 100),
+        macdFsSlow:
+            _int(json['macdFsSlow'], _int(json['macdSlow'], 26)).clamp(3, 200),
+        macdFsSignal: _int(json['macdFsSignal'], _int(json['macdSignal'], 9))
+            .clamp(2, 100),
         macdScale: 2,
         macdFsScale: 2,
         kdjN: _int(json['kdjN'], 9).clamp(2, 100),
@@ -1014,9 +1030,9 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
     final theme = Theme.of(context);
     final macdFs = macd(
       prices,
-      fast: _settings.macdFast,
-      slow: _settings.macdSlow,
-      signal: _settings.macdSignal,
+      fast: _settings.macdFsFast,
+      slow: _settings.macdFsSlow,
+      signal: _settings.macdFsSignal,
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1648,12 +1664,30 @@ class _LinePainter extends CustomPainter {
         top + priceH - ((v - min) / (max - min)).clamp(0.0, 1.0) * priceH;
 
     // 刻度固定含昨收 0%，图内右侧另标相对昨收的涨跌幅度。
+    // 0 轴上下按各自空间分配档数：哪边空间小就少画几档，避免短边挤在一起。
+    const totalSteps = 4;
+    final aboveSpan = max - baseline;
+    final belowSpan = baseline - min;
+    final fullSpan = aboveSpan + belowSpan;
+    var aboveSteps =
+        fullSpan > 0 ? (totalSteps * aboveSpan / fullSpan).round() : 2;
+    var belowSteps = totalSteps - aboveSteps;
+    if (aboveSpan <= 0) {
+      aboveSteps = 0;
+      belowSteps = totalSteps;
+    } else if (belowSpan <= 0) {
+      belowSteps = 0;
+      aboveSteps = totalSteps;
+    } else {
+      aboveSteps = aboveSteps.clamp(1, totalSteps - 1);
+      belowSteps = totalSteps - aboveSteps;
+    }
     final ticks = <double>[
-      max,
-      (max + baseline) / 2,
+      for (var i = aboveSteps; i >= 1; i--)
+        baseline + aboveSpan * i / aboveSteps,
       baseline,
-      (baseline + min) / 2,
-      min,
+      for (var i = 1; i <= belowSteps; i++)
+        baseline - belowSpan * i / belowSteps,
     ];
     for (final value in ticks) {
       canvas.drawLine(
@@ -2380,6 +2414,12 @@ class _ChartSettingsDialogState extends State<_ChartSettingsDialog> {
       TextEditingController(text: '${widget.initial.macdSlow}');
   late final TextEditingController _signal =
       TextEditingController(text: '${widget.initial.macdSignal}');
+  late final TextEditingController _fsFast =
+      TextEditingController(text: '${widget.initial.macdFsFast}');
+  late final TextEditingController _fsSlow =
+      TextEditingController(text: '${widget.initial.macdFsSlow}');
+  late final TextEditingController _fsSignal =
+      TextEditingController(text: '${widget.initial.macdFsSignal}');
   late final TextEditingController _kdjN =
       TextEditingController(text: '${widget.initial.kdjN}');
   late final TextEditingController _kdjM1 =
@@ -2407,6 +2447,9 @@ class _ChartSettingsDialogState extends State<_ChartSettingsDialog> {
     _fast.dispose();
     _slow.dispose();
     _signal.dispose();
+    _fsFast.dispose();
+    _fsSlow.dispose();
+    _fsSignal.dispose();
     _kdjN.dispose();
     _kdjM1.dispose();
     _kdjM2.dispose();
@@ -2432,7 +2475,7 @@ class _ChartSettingsDialogState extends State<_ChartSettingsDialog> {
                   () => setState(() => _showMa = !_showMa)),
               if (_showMa)
                 _paramFields(_ma, <String>['MA1', 'MA2', 'MA3'], 'ma'),
-              const SizedBox(height: 2),
+              const SizedBox(height: 8),
               _toggleChip(
                   '${tr('MACD')} 2倍率（DIFF-DEA）',
                   _showMacd,
@@ -2441,19 +2484,24 @@ class _ChartSettingsDialogState extends State<_ChartSettingsDialog> {
               if (_showMacd)
                 _paramFields(<TextEditingController>[_fast, _slow, _signal],
                     <String>[tr('快线'), tr('慢线'), tr('信号')], 'macd'),
-              const SizedBox(height: 2),
+              const SizedBox(height: 8),
               _toggleChip(tr('KDJ'), _showKdj, 'finance-chart-toggle-kdj',
                   () => setState(() => _showKdj = !_showKdj)),
               if (_showKdj)
                 _paramFields(<TextEditingController>[_kdjN, _kdjM1, _kdjM2],
                     <String>[tr('周期'), tr('K 平滑'), tr('D 平滑')], 'kdj'),
-              const SizedBox(height: 2),
+              const SizedBox(height: 8),
               _toggleChip(
-                  tr('MACDFS'),
+                  '${tr('MACDFS')} 2倍率（DIFF-DEA）',
                   _showMacdFs,
                   'finance-chart-toggle-macdfs',
                   () => setState(() => _showMacdFs = !_showMacdFs)),
-              const SizedBox(height: 8),
+              if (_showMacdFs)
+                _paramFields(
+                    <TextEditingController>[_fsFast, _fsSlow, _fsSignal],
+                    <String>[tr('快线'), tr('慢线'), tr('信号')],
+                    'macdfs'),
+              const SizedBox(height: 12),
               _candleStyleRow(
                 tr('看涨'),
                 _upColorValue,
@@ -2492,6 +2540,9 @@ class _ChartSettingsDialogState extends State<_ChartSettingsDialog> {
               macdFast: _number(_fast, 12).clamp(2, 100),
               macdSlow: _number(_slow, 26).clamp(3, 200),
               macdSignal: _number(_signal, 9).clamp(2, 100),
+              macdFsFast: _number(_fsFast, 12).clamp(2, 100),
+              macdFsSlow: _number(_fsSlow, 26).clamp(3, 200),
+              macdFsSignal: _number(_fsSignal, 9).clamp(2, 100),
               macdScale: 2,
               macdFsScale: 2,
               kdjN: _number(_kdjN, 9).clamp(2, 100),
@@ -2509,7 +2560,7 @@ class _ChartSettingsDialogState extends State<_ChartSettingsDialog> {
     );
   }
 
-  /// 参数组开关：文字本身即按钮，选中时底部出现圆角指示条。
+  /// 参数组开关：文字本身即按钮，选中只加底色，不额外画指示条。
   Widget _toggleChip(
     String label,
     bool selected,
@@ -2523,35 +2574,20 @@ class _ChartSettingsDialogState extends State<_ChartSettingsDialog> {
         onTap: onTap,
         child: Container(
           key: ValueKey(keyName),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
             color: selected
-                ? scheme.primary.withOpacity(0.10)
+                ? scheme.primary.withOpacity(0.14)
                 : scheme.onSurface.withOpacity(0.05),
             borderRadius: BorderRadius.circular(8),
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  color: selected ? scheme.primary : scheme.onSurfaceVariant,
-                ),
-              ),
-              if (selected)
-                Container(
-                  margin: const EdgeInsets.only(top: 4),
-                  width: 28,
-                  height: 3,
-                  decoration: BoxDecoration(
-                    color: scheme.primary,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-            ],
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              color: selected ? scheme.primary : scheme.onSurfaceVariant,
+            ),
           ),
         ),
       ),
@@ -2565,10 +2601,10 @@ class _ChartSettingsDialogState extends State<_ChartSettingsDialog> {
     String prefix,
   ) =>
       Padding(
-        padding: const EdgeInsets.only(top: 4, bottom: 2, left: 2),
+        padding: const EdgeInsets.only(top: 6, bottom: 4, left: 2),
         child: Wrap(
-          spacing: 8,
-          runSpacing: 6,
+          spacing: 10,
+          runSpacing: 8,
           children: <Widget>[
             for (var i = 0; i < controllers.length; i++)
               SizedBox(
@@ -2605,13 +2641,13 @@ class _ChartSettingsDialogState extends State<_ChartSettingsDialog> {
     ValueChanged<bool> onHollow,
   ) =>
       Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2),
+        padding: const EdgeInsets.symmetric(vertical: 4),
         child: Row(
           children: <Widget>[
             SizedBox(
                 width: 30,
                 child: Text(label, style: const TextStyle(fontSize: 11.5))),
-            const SizedBox(width: 6),
+            const SizedBox(width: 8),
             GestureDetector(
               onTap: () async {
                 final picked = await _pickColor(context, colorValue);
