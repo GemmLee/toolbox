@@ -87,9 +87,9 @@ const List<FinanceInstrument> kFinanceInstruments = <FinanceInstrument>[
       group: '全球与商品',
       session: FinanceSession.hk),
   FinanceInstrument(
-      id: 'hsi',
-      name: '恒生指数',
-      secid: '100.HSI',
+      id: 'hstech',
+      name: '恒生科技',
+      secid: '100.HSTECH',
       group: '全球与商品',
       session: FinanceSession.hk),
   FinanceInstrument(

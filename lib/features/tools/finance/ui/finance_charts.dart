@@ -24,6 +24,7 @@ class FinanceChartSettings {
     this.showMacd = true,
     this.showKdj = false,
     this.showMacdFs = true,
+    this.showAverage = true,
     this.macdFast = 12,
     this.macdSlow = 26,
     this.macdSignal = 9,
@@ -49,6 +50,9 @@ class FinanceChartSettings {
   final bool showMacd;
   final bool showKdj;
   final bool showMacdFs;
+
+  /// 分时图均价线（淡色参考线）显隐。
+  final bool showAverage;
   final int macdFast;
   final int macdSlow;
   final int macdSignal;
@@ -74,6 +78,7 @@ class FinanceChartSettings {
         'showMacd': showMacd,
         'showKdj': showKdj,
         'showMacdFs': showMacdFs,
+        'showAverage': showAverage,
         'macdFast': macdFast,
         'macdSlow': macdSlow,
         'macdSignal': macdSignal,
@@ -110,6 +115,7 @@ class FinanceChartSettings {
         showMacd: json['showMacd'] != false,
         showKdj: json['showKdj'] == true,
         showMacdFs: json['showMacdFs'] != false,
+        showAverage: json['showAverage'] != false,
         macdFast: _int(json['macdFast'], 12).clamp(2, 100),
         macdSlow: _int(json['macdSlow'], 26).clamp(3, 200),
         macdSignal: _int(json['macdSignal'], 9).clamp(2, 100),
@@ -916,6 +922,44 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
       'week': tr('周K'),
       'month': tr('月K'),
     };
+    // 顶部高低与小数位：低价 ETF（如南方红利低波50）保留三位小数。
+    double? headHigh;
+    double? headLow;
+    var headValues = <double>[];
+    if (_mode == 'trends' && _trends.isNotEmpty) {
+      headValues = <double>[
+        ..._trends.map((p) => p.price),
+        ..._trends.map((p) => p.average),
+      ];
+    } else if (_history.isNotEmpty) {
+      final visible = _inWindow(_history);
+      headHigh = _visibleHigh;
+      headLow = _visibleLow;
+      headValues = <double>[
+        ...visible.expand((p) => <double>[p.high, p.low]),
+      ];
+    }
+    if (headValues.isNotEmpty) {
+      headHigh = headHigh ?? headValues.first;
+      headLow = headLow ?? headValues.first;
+      for (final value in headValues) {
+        if (value > headHigh!) headHigh = value;
+        if (value < headLow!) headLow = value;
+      }
+    }
+    if (widget.quote != null) {
+      headValues = <double>[...headValues, widget.quote!.price];
+    }
+    final headDigits = _priceDigits(headValues);
+    final latestPrice = _mode == 'trends' && _trends.isNotEmpty
+        ? _trends.last.price
+        : (_history.isNotEmpty ? _history.last.close : widget.quote?.price);
+    final baseline = widget.quote?.baselinePrice ??
+        (_history.length >= 2 ? _history[_history.length - 2].close : 0.0);
+    final changePercent = widget.quote?.changePercent ??
+        (latestPrice != null && baseline > 0
+            ? (latestPrice - baseline) / baseline * 100
+            : 0.0);
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(
@@ -924,24 +968,7 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
           icon: const Icon(Icons.arrow_back),
           onPressed: () => Navigator.of(context).pop(),
         ),
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Text(tr(widget.instrument.name)),
-            if (widget.quote != null)
-              Text(
-                '${widget.quote!.price.toStringAsFixed(2)}  '
-                '${widget.quote!.changePercent >= 0 ? '+' : ''}'
-                '${widget.quote!.changePercent.toStringAsFixed(2)}%',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  color: widget.quote!.up
-                      ? const Color(0xFFD93B48)
-                      : const Color(0xFF2E9E5B),
-                ),
-              ),
-          ],
-        ),
+        title: Text(tr(widget.instrument.name)),
         actions: <Widget>[
           IconButton(
             key: const ValueKey('finance-chart-refresh'),
@@ -969,27 +996,42 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              Align(
-                alignment: Alignment.centerLeft,
-                child: MiniSegmented<String>(
-                  options: <MiniSegmentedOption<String>>[
-                    for (final mode in modes)
-                      MiniSegmentedOption<String>(
-                        value: mode,
-                        label: labels[mode]!,
-                        key: ValueKey('finance-chart-$mode'),
-                      ),
-                  ],
-                  selected: _mode,
-                  onChanged: (value) {
-                    if (value == _mode) return;
-                    setState(() => _mode = value);
-                    _load();
-                  },
-                ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: MiniSegmented<String>(
+                            options: <MiniSegmentedOption<String>>[
+                              for (final mode in modes)
+                                MiniSegmentedOption<String>(
+                                  value: mode,
+                                  label: labels[mode]!,
+                                  key: ValueKey('finance-chart-$mode'),
+                                ),
+                            ],
+                            selected: _mode,
+                            onChanged: (value) {
+                              if (value == _mode) return;
+                              setState(() => _mode = value);
+                              _load();
+                            },
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        FinanceDataStamp(asOf: _asOf, stale: _stale),
+                        _rangeRow(headHigh, headLow, digits: headDigits),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _quoteSummary(latestPrice, changePercent, headDigits),
+                ],
               ),
-              const SizedBox(height: 8),
-              FinanceDataStamp(asOf: _asOf, stale: _stale),
               if (_loading)
                 const SizedBox(
                   height: 240,
@@ -1013,6 +1055,39 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
     );
   }
 
+  /// 图表右上角闲置区：一行大字当前价，一行小字涨跌幅。
+  Widget _quoteSummary(double? price, double percent, int digits) {
+    final scheme = Theme.of(context).colorScheme;
+    final color = percent > 0
+        ? const Color(0xFFD93B48)
+        : (percent < 0 ? const Color(0xFF2E9E5B) : scheme.onSurfaceVariant);
+    return SizedBox(
+      width: 96,
+      child: Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text(
+              price == null ? '--' : _formatPrice(price, digits),
+              style: TextStyle(
+                fontSize: 21,
+                fontWeight: FontWeight.w700,
+                color: color,
+                height: 1.1,
+              ),
+            ),
+            Text(
+              '${percent >= 0 ? '+' : ''}${percent.toStringAsFixed(2)}%',
+              style: TextStyle(fontSize: 12, color: color, height: 1.5),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _trendChart() {
     if (_trends.isEmpty) {
       return SizedBox(
@@ -1021,12 +1096,6 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
       );
     }
     final prices = _trends.map((p) => p.price).toList(growable: false);
-    var high = prices.first;
-    var low = prices.first;
-    for (final value in prices) {
-      if (value > high) high = value;
-      if (value < low) low = value;
-    }
     final theme = Theme.of(context);
     final macdFs = macd(
       prices,
@@ -1037,9 +1106,6 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        _rangeRow(high, low,
-            digits:
-                _priceDigits([...prices, ..._trends.map((p) => p.average)])),
         SizedBox(
           height: 250,
           child: CustomPaint(
@@ -1055,6 +1121,8 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
               labelColor: theme.colorScheme.onSurfaceVariant,
               firstLabel: _lastFive(_trends.first.time),
               lastLabel: _lastFive(_trends.last.time),
+              showAverage: _settings.showAverage,
+              neutralColor: theme.colorScheme.onSurface.withOpacity(0.45),
             ),
           ),
         ),
@@ -1093,7 +1161,6 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        _rangeRow(_visibleHigh, _visibleLow, digits: digits),
         if (_settings.showMa)
           Row(
             children: <Widget>[
@@ -1387,7 +1454,8 @@ class FinanceCandleChart extends StatefulWidget {
 }
 
 class _FinanceCandleChartState extends State<FinanceCandleChart> {
-  static const int _minVisible = 12;
+  // 放大下限：至少保留 30 根，避免只剩一两根时失去 K 线形态。
+  static const int _minVisible = 30;
   static const int _maxVisible = 500;
   int? _selected;
   int _visible = 120;
@@ -1471,9 +1539,13 @@ class _FinanceCandleChartState extends State<FinanceCandleChart> {
 
   void _onScale(ScaleUpdateDetails details) {
     if (_length == 0) return;
-    // 双指手势用来水平缩放；水平比例缺失时退回统一比例。
-    final ratio =
-        details.horizontalScale > 0 ? details.horizontalScale : details.scale;
+    // 只认双指距离变化：单指滑动时 scale / horizontalScale 恒为 1，
+    // 旧实现把水平拖动误判成缩放，拖到最左端后会莫名其妙继续放大。
+    var ratio = details.scale;
+    if ((ratio - 1).abs() < 0.01 &&
+        (details.horizontalScale - 1).abs() >= 0.01) {
+      ratio = details.horizontalScale;
+    }
     if (ratio <= 0) return;
     final next = _clampVisible((_scaleStartVisible / ratio).round());
     if (next != _visible) {
@@ -1492,6 +1564,11 @@ class _FinanceCandleChartState extends State<FinanceCandleChart> {
     const right = 52.0;
     final chartW = width - left - right;
     if (chartW <= 0) return;
+    // 已到最左端再向右拖、或已到最新端再向左拖，都不应改变窗口。
+    if ((dx > 0 && _effectiveEnd <= _visible) ||
+        (dx < 0 && _effectiveEnd >= _length)) {
+      return;
+    }
     final slot = chartW / _visible;
     final shift = (dx / slot).round();
     if (shift == 0) return;
@@ -1627,6 +1704,8 @@ class _LinePainter extends CustomPainter {
     required this.labelColor,
     required this.firstLabel,
     required this.lastLabel,
+    this.showAverage = true,
+    this.neutralColor = const Color(0xFF757575),
   });
 
   final List<double> points;
@@ -1637,6 +1716,8 @@ class _LinePainter extends CustomPainter {
   final Color downColor;
   final Color gridColor;
   final Color labelColor;
+  final bool showAverage;
+  final Color neutralColor;
   final String firstLabel;
   final String lastLabel;
 
@@ -1705,14 +1786,19 @@ class _LinePainter extends CustomPainter {
       }
     }
     if (baseline > 0) {
-      canvas.drawLine(
-        Offset(left, y(baseline)),
-        Offset(left + w, y(baseline)),
-        Paint()
-          ..color = labelColor
-          ..strokeWidth = 0.8
-          ..isAntiAlias = true,
-      );
+      // 昨收 0 轴用淡虚线，避免和价格刻度网格一样抢眼。
+      final zeroPaint = Paint()
+        ..color = labelColor.withOpacity(0.35)
+        ..strokeWidth = 0.8
+        ..isAntiAlias = true;
+      final zeroY = y(baseline);
+      for (var dx = left; dx < left + w; dx += 8) {
+        canvas.drawLine(
+          Offset(dx, zeroY),
+          Offset((dx + 4).clamp(left, left + w), zeroY),
+          zeroPaint,
+        );
+      }
     }
     // 分时成交量副图：分钟成交量来自 trends2 的第 6 个字段。
     var maxVol = 0.0;
@@ -1726,9 +1812,12 @@ class _LinePainter extends CustomPainter {
       for (var i = 0; i < points.length; i++) {
         final volume = i < volumes.length ? volumes[i] : 0;
         final barH = (volume / maxVol * volH).clamp(0.0, volH);
-        // 分时成交量按该分钟相对上一分钟（首分钟相对昨收）的涨跌着色。
+        // 分时成交量按该分钟相对上一分钟（首分钟相对昨收）的涨跌着色；
+        // 持平时用中性灰，不红不绿。
         final previous = i > 0 ? points[i - 1] : baseline;
-        final rising = points[i] >= previous;
+        final delta = points[i] - previous;
+        final barColor =
+            delta > 1e-9 ? upColor : (delta < -1e-9 ? downColor : neutralColor);
         canvas.drawRect(
           Rect.fromLTWH(
             x(i) - body / 2,
@@ -1736,13 +1825,15 @@ class _LinePainter extends CustomPainter {
             body,
             barH,
           ),
-          Paint()..color = (rising ? upColor : downColor).withOpacity(0.55),
+          Paint()..color = barColor.withOpacity(0.55),
         );
       }
       _text(canvas, Offset(left + 2, volTop + 1), tr('成交量'), labelColor, 8);
     }
 
-    _drawPath(canvas, x, y, average, gridColor, 1.0);
+    if (showAverage) {
+      _drawPath(canvas, x, y, average, gridColor, 1.0);
+    }
     // 分时线以昨收（0 轴）为界：上方红、下方绿。
     _drawBaselineSplit(canvas, x, y, points);
     if (points.isNotEmpty) {
@@ -2189,8 +2280,8 @@ class _CandlePainter extends CustomPainter {
     double y(double v) =>
         top + priceH - ((v - min) / (max - min)).clamp(0.0, 1.0) * priceH;
     final slot = w / points.length;
-    // 相邻 K 线之间留一点空隙，最窄时仍保证有一像素。
-    final body = (slot * 0.72).clamp(0.6, 9.0);
+    // 相邻 K 线之间留一点空隙；实体宽度随可视根数变化，放大时明显变宽。
+    final body = (slot * 0.72).clamp(0.6, 28.0);
 
     // 价格网格与刻度
     for (var i = 0; i <= 3; i++) {
@@ -2431,6 +2522,7 @@ class _ChartSettingsDialogState extends State<_ChartSettingsDialog> {
   late bool _showMacd = widget.initial.showMacd;
   late bool _showKdj = widget.initial.showKdj;
   late bool _showMacdFs = widget.initial.showMacdFs;
+  late bool _showAverage = widget.initial.showAverage;
   late bool _hollowUp = widget.initial.hollowUp;
   late bool _hollowDown = widget.initial.hollowDown;
   late int _upColorValue = widget.initial.upColor.value;
@@ -2475,6 +2567,12 @@ class _ChartSettingsDialogState extends State<_ChartSettingsDialog> {
                   () => setState(() => _showMa = !_showMa)),
               if (_showMa)
                 _paramFields(_ma, <String>['MA1', 'MA2', 'MA3'], 'ma'),
+              const SizedBox(height: 8),
+              _toggleChip(
+                  tr('均价线'),
+                  _showAverage,
+                  'finance-chart-toggle-average',
+                  () => setState(() => _showAverage = !_showAverage)),
               const SizedBox(height: 8),
               _toggleChip(
                   '${tr('MACD')} 2倍率（DIFF-DEA）',
@@ -2537,6 +2635,7 @@ class _ChartSettingsDialogState extends State<_ChartSettingsDialog> {
               showMacd: _showMacd,
               showKdj: _showKdj,
               showMacdFs: _showMacdFs,
+              showAverage: _showAverage,
               macdFast: _number(_fast, 12).clamp(2, 100),
               macdSlow: _number(_slow, 26).clamp(3, 200),
               macdSignal: _number(_signal, 9).clamp(2, 100),
@@ -2574,7 +2673,7 @@ class _ChartSettingsDialogState extends State<_ChartSettingsDialog> {
         onTap: onTap,
         child: Container(
           key: ValueKey(keyName),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
           decoration: BoxDecoration(
             color: selected
                 ? scheme.primary.withOpacity(0.14)
@@ -2584,7 +2683,7 @@ class _ChartSettingsDialogState extends State<_ChartSettingsDialog> {
           child: Text(
             label,
             style: TextStyle(
-              fontSize: 12,
+              fontSize: 11.5,
               fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
               color: selected ? scheme.primary : scheme.onSurfaceVariant,
             ),
@@ -2601,28 +2700,28 @@ class _ChartSettingsDialogState extends State<_ChartSettingsDialog> {
     String prefix,
   ) =>
       Padding(
-        padding: const EdgeInsets.only(top: 6, bottom: 4, left: 2),
+        padding: const EdgeInsets.only(top: 12, bottom: 6, left: 2),
         child: Wrap(
           spacing: 10,
-          runSpacing: 8,
+          runSpacing: 10,
           children: <Widget>[
             for (var i = 0; i < controllers.length; i++)
               SizedBox(
-                width: 74,
-                height: 34,
+                width: 78,
+                height: 44,
                 child: TextField(
                   key: ValueKey('finance-chart-field-$prefix-$i'),
                   controller: controllers[i],
                   keyboardType:
                       const TextInputType.numberWithOptions(decimal: true),
                   textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 12),
+                  style: const TextStyle(fontSize: 13),
                   decoration: InputDecoration(
                     labelText: captions[i],
-                    labelStyle: const TextStyle(fontSize: 10),
+                    labelStyle: const TextStyle(fontSize: 11),
                     isDense: true,
                     contentPadding:
-                        const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(8),
                     ),

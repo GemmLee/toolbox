@@ -151,6 +151,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(
         find.byKey(const ValueKey('finance-chart-toggle-ma')), findsOneWidget);
+    expect(find.byKey(const ValueKey('finance-chart-toggle-average')),
+        findsOneWidget);
     expect(find.text('MA1'), findsOneWidget);
     expect(find.text('看涨'), findsOneWidget);
     expect(find.text('看跌'), findsOneWidget);

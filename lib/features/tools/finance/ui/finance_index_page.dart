@@ -60,6 +60,7 @@ class _FinanceIndexPageState extends State<FinanceIndexPage> {
                 'spx',
                 'ks11',
                 'n225',
+                'hstech',
                 'dividend_low_vol',
               ],
             ));

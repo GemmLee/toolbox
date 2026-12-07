@@ -115,6 +115,26 @@ class _FakeSource extends FinanceDataSource {
   }
 }
 
+class _CountingSource extends _FakeSource {
+  int quoteCalls = 0;
+  int trendCalls = 0;
+
+  @override
+  Future<List<FinanceQuote>> quotes(List<FinanceInstrument> instruments) async {
+    quoteCalls++;
+    return super.quotes(instruments);
+  }
+
+  @override
+  Future<List<FinanceTrendPoint>> trends(String secid) async {
+    trendCalls++;
+    return const <FinanceTrendPoint>[
+      FinanceTrendPoint(time: '2026-12-04 09:30', price: 100, average: 100),
+      FinanceTrendPoint(time: '2026-12-04 09:31', price: 101, average: 100.5),
+    ];
+  }
+}
+
 List<FinanceHistoryPoint> _series(double start, double step) =>
     List<FinanceHistoryPoint>.generate(
       20,
@@ -402,6 +422,33 @@ void main() {
       force: true,
     );
     expect(forced.stale, isFalse);
+  });
+
+  test('缓存停在上一交易日时，新交易日进入自动刷新行情和分时', () async {
+    const instruments = <FinanceInstrument>[
+      FinanceInstrument(id: 'sh', name: '上证', secid: '1.000001', group: ''),
+    ];
+    final source = _CountingSource();
+    final previous = FinanceRepository(
+      source: source,
+      now: () => DateTime(2026, 12, 4, 14, 30),
+    );
+    await previous.quotes(instruments, force: true);
+    await previous.trends('1.000001', force: true);
+    expect(source.quoteCalls, 1);
+    expect(source.trendCalls, 1);
+
+    // 下一交易日盘中：即使缓存仍是昨天的，也应主动取最新数据。
+    final today = FinanceRepository(
+      source: source,
+      now: () => DateTime(2026, 12, 7, 10, 0),
+    );
+    final quotes = await today.quotes(instruments);
+    final trends = await today.trends('1.000001');
+    expect(source.quoteCalls, 2);
+    expect(source.trendCalls, 2);
+    expect(quotes.stale, isFalse);
+    expect(trends.stale, isFalse);
   });
 
   test('涨跌家数写入本地交易日快照，同日覆盖内置历史', () async {

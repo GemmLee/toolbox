@@ -727,6 +727,7 @@ class FinanceRepository {
         encode: (value) => value.toJson(),
         asOfOf: _quoteTime,
         force: force,
+        refreshOnNewDay: true,
         sessions: instruments.map((item) => item.session).toSet(),
       );
 
@@ -896,6 +897,7 @@ class FinanceRepository {
       encode: (value) => value.toJson(),
       asOfOf: (list) => dateOfPoint(list.last.date),
       force: force,
+      refreshOnNewDay: true,
       sessions: <FinanceSession>{sessionOfSecid(secid)},
     );
     if (result.data.length <= limit) return result;
@@ -917,9 +919,26 @@ class FinanceRepository {
         fetch: () => _source.trends(secid),
         parse: (json) => FinanceTrendPoint.fromJson(json),
         encode: (value) => value.toJson(),
+        asOfOf: _trendTime,
         force: force,
+        refreshOnNewDay: true,
         sessions: <FinanceSession>{sessionOfSecid(secid)},
       );
+
+  /// 分时接口的时间形如「2026-12-07 09:30」，取日期作为数据日期。
+  static DateTime? _trendTime(List<FinanceTrendPoint> list) {
+    for (final point in list.reversed) {
+      final match = RegExp(r'^(\d{4})-(\d{2})-(\d{2})').firstMatch(point.time);
+      if (match == null) continue;
+      final year = int.tryParse(match.group(1) ?? '');
+      final month = int.tryParse(match.group(2) ?? '');
+      final day = int.tryParse(match.group(3) ?? '');
+      if (year != null && month != null && day != null) {
+        return DateTime(year, month, day);
+      }
+    }
+    return null;
+  }
 
   Future<FinanceResult<FinanceHistoryPoint>> turnoverHistory(
     int days, {
@@ -964,6 +983,7 @@ class FinanceRepository {
     required Map<String, dynamic> Function(T) encode,
     DateTime? Function(List<T>)? asOfOf,
     bool force = false,
+    bool refreshOnNewDay = false,
     Set<FinanceSession>? sessions,
   }) async {
     final now = _now();
@@ -978,7 +998,13 @@ class FinanceRepository {
             _sameDay(now, cached.updatedAt!);
         // 缓存没带数据时点时用写入时间兜底，避免数据日期一直是 "--"。
         final stamp = cached.asOf ?? cached.updatedAt;
-        if (!inWindow || fresh) {
+        // 缓存数据停在上一交易日，而当前已进入新的更新窗口：自动取最新，
+        // 不必等 30 分钟缓存过期，也不必手动点刷新。
+        final previousTradingDay = refreshOnNewDay &&
+            inWindow &&
+            stamp != null &&
+            _dateString(stamp).compareTo(_dateString(now)) < 0;
+        if (!inWindow || (fresh && !previousTradingDay)) {
           return FinanceResult<T>(
             data: cached.data,
             stale: !inWindow,
