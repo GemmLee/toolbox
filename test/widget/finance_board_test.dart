@@ -125,7 +125,12 @@ void main() {
     expect(find.byKey(const ValueKey('finance-chart-day')), findsOneWidget);
     expect(
         find.byKey(const ValueKey('finance-chart-settings')), findsOneWidget);
-    expect(find.textContaining('高 '), findsWidgets);
+    // 分时横轴尺度切换：至当前 / 全交易。
+    expect(find.byKey(const ValueKey('finance-trend-axis')), findsOneWidget);
+    expect(find.byKey(const ValueKey('finance-trend-axis-current')),
+        findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('finance-trend-axis-full')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('finance-chart-day')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('finance-chart-month')), findsOneWidget);

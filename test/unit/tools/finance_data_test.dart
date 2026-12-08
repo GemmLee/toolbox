@@ -118,10 +118,12 @@ class _FakeSource extends FinanceDataSource {
 class _CountingSource extends _FakeSource {
   int quoteCalls = 0;
   int trendCalls = 0;
+  final List<List<String>> quoteBatches = <List<String>>[];
 
   @override
   Future<List<FinanceQuote>> quotes(List<FinanceInstrument> instruments) async {
     quoteCalls++;
+    quoteBatches.add(instruments.map((item) => item.secid).toList());
     return super.quotes(instruments);
   }
 
@@ -480,6 +482,39 @@ void main() {
     expect(source.trendCalls, 2);
     expect(quotes.stale, isFalse);
     expect(trends.stale, isFalse);
+  });
+
+  test('全球与商品按各自交易时段独立自动刷新', () async {
+    const instruments = <FinanceInstrument>[
+      FinanceInstrument(id: 'sh', name: '上证', secid: '1.000001', group: ''),
+      FinanceInstrument(
+          id: 'ndx',
+          name: '纳指',
+          secid: '100.NDX',
+          group: '',
+          session: FinanceSession.us),
+    ];
+    final source = _CountingSource();
+    final repo = FinanceRepository(
+      source: source,
+      maxCacheAge: const Duration(minutes: 30),
+      now: () => DateTime(2026, 12, 4, 14, 30),
+    );
+    // A 股时段首拉：按 session 拆成两批。
+    await repo.quotes(instruments);
+    expect(source.quoteCalls, 2);
+    expect(source.quoteBatches.first, contains('1.000001'));
+    expect(source.quoteBatches.last, contains('100.NDX'));
+
+    // 夜间 22:30：A 股已收盘只读缓存，美股在窗口自动取最新。
+    final nightRepo = FinanceRepository(
+      source: source,
+      now: () => DateTime(2026, 12, 4, 22, 30),
+    );
+    final night = await nightRepo.quotes(instruments);
+    expect(night.hasData, isTrue);
+    expect(source.quoteCalls, 3);
+    expect(source.quoteBatches.last, <String>['100.NDX']);
   });
 
   test('涨跌家数写入本地交易日快照，同日覆盖内置历史', () async {

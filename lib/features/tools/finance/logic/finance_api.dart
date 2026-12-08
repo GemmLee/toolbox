@@ -716,20 +716,68 @@ class FinanceRepository {
   static const String _breadthHistoryKey = 'finance_breadth_history_v1';
   static const String _etfFlowPrefix = 'finance_cache_etf_flow_v1_';
 
+  /// 按市场分组取行情：A 股、港股、美股与商品各有自己的交易时段，
+  /// 不能用「任一个在窗口」就把整批当成实时。每组独立缓存、独立判断
+  /// 更新窗口与数据日期，最后按入参顺序合并。
   Future<FinanceResult<FinanceQuote>> quotes(
     List<FinanceInstrument> instruments, {
     bool force = false,
-  }) =>
-      _load(
-        key: _quoteKey,
-        fetch: () => _source.quotes(instruments),
+  }) async {
+    if (instruments.isEmpty) {
+      return const FinanceResult<FinanceQuote>(data: <FinanceQuote>[]);
+    }
+    final groups = <FinanceSession, List<FinanceInstrument>>{};
+    for (final item in instruments) {
+      groups.putIfAbsent(item.session, () => <FinanceInstrument>[]).add(item);
+    }
+    final merged = <FinanceQuote>[];
+    DateTime? asOf;
+    DateTime? updatedAt;
+    String? error;
+    var anyFresh = false;
+    for (final entry in groups.entries) {
+      final result = await _load<FinanceQuote>(
+        key: '${_quoteKey}_${entry.key.name}',
+        fetch: () => _source.quotes(entry.value),
         parse: (json) => FinanceQuote.fromJson(json),
         encode: (value) => value.toJson(),
         asOfOf: _quoteTime,
         force: force,
         refreshOnNewDay: true,
-        sessions: instruments.map((item) => item.session).toSet(),
+        sessions: <FinanceSession>{entry.key},
       );
+      merged.addAll(result.data);
+      if (!result.stale) anyFresh = true;
+      error ??= result.error;
+      final resultAsOf = result.asOf;
+      if (resultAsOf != null && (asOf == null || resultAsOf.isAfter(asOf))) {
+        asOf = resultAsOf;
+      }
+      final resultUpdated = result.updatedAt;
+      if (resultUpdated != null &&
+          (updatedAt == null || resultUpdated.isAfter(updatedAt))) {
+        updatedAt = resultUpdated;
+      }
+    }
+    // 按入参顺序输出，指数页按 secid 后缀（接口 code）查找卡片。
+    final byCode = <String, FinanceQuote>{
+      for (final quote in merged) quote.code: quote,
+    };
+    final ordered = <FinanceQuote>[];
+    for (final item in instruments) {
+      final code = item.secid.split('.').last;
+      final quote = byCode.remove(code);
+      if (quote != null) ordered.add(quote);
+    }
+    ordered.addAll(byCode.values);
+    return FinanceResult<FinanceQuote>(
+      data: ordered,
+      stale: !anyFresh,
+      updatedAt: updatedAt,
+      asOf: asOf,
+      error: error,
+    );
+  }
 
   /// 两市成交额用的独立缓存，避免与指数页共用 key 时互相覆盖。
   Future<FinanceResult<FinanceQuote>> marketQuotes({bool force = false}) =>

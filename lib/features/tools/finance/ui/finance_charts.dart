@@ -25,6 +25,7 @@ class FinanceChartSettings {
     this.showKdj = false,
     this.showMacdFs = true,
     this.showAverage = true,
+    this.trendAxisFull = false,
     this.macdFast = 12,
     this.macdSlow = 26,
     this.macdSignal = 9,
@@ -53,6 +54,9 @@ class FinanceChartSettings {
 
   /// 分时图均价线（淡色参考线）显隐。
   final bool showAverage;
+
+  /// 分时横轴：false=开盘到当前更新时间，true=完整交易时段。
+  final bool trendAxisFull;
   final int macdFast;
   final int macdSlow;
   final int macdSignal;
@@ -79,6 +83,7 @@ class FinanceChartSettings {
         'showKdj': showKdj,
         'showMacdFs': showMacdFs,
         'showAverage': showAverage,
+        'trendAxisFull': trendAxisFull,
         'macdFast': macdFast,
         'macdSlow': macdSlow,
         'macdSignal': macdSignal,
@@ -116,6 +121,7 @@ class FinanceChartSettings {
         showKdj: json['showKdj'] == true,
         showMacdFs: json['showMacdFs'] != false,
         showAverage: json['showAverage'] != false,
+        trendAxisFull: json['trendAxisFull'] == true,
         macdFast: _int(json['macdFast'], 12).clamp(2, 100),
         macdSlow: _int(json['macdSlow'], 26).clamp(3, 200),
         macdSignal: _int(json['macdSignal'], 9).clamp(2, 100),
@@ -158,6 +164,32 @@ class FinanceChartSettings {
       // 保存失败不影响本次展示。
     }
   }
+
+  FinanceChartSettings withTrendAxis(bool full) => FinanceChartSettings(
+        maPeriods: maPeriods,
+        showMa: showMa,
+        showMacd: showMacd,
+        showKdj: showKdj,
+        showMacdFs: showMacdFs,
+        showAverage: showAverage,
+        trendAxisFull: full,
+        macdFast: macdFast,
+        macdSlow: macdSlow,
+        macdSignal: macdSignal,
+        macdFsFast: macdFsFast,
+        macdFsSlow: macdFsSlow,
+        macdFsSignal: macdFsSignal,
+        macdScale: macdScale,
+        macdFsScale: macdFsScale,
+        kdjN: kdjN,
+        kdjM1: kdjM1,
+        kdjM2: kdjM2,
+        hollowUp: hollowUp,
+        hollowDown: hollowDown,
+        swapColors: swapColors,
+        upColorValue: upColorValue,
+        downColorValue: downColorValue,
+      );
 
   /// 老偏好只有 swapColors，新偏好直接记住用户挑选的颜色。
   Color get upColor =>
@@ -842,11 +874,10 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
   List<FinanceTrendPoint> _trends = const <FinanceTrendPoint>[];
   List<FinanceHistoryPoint> _history = const <FinanceHistoryPoint>[];
   FinanceChartSettings _settings = const FinanceChartSettings();
-  double? _visibleHigh;
-  double? _visibleLow;
   int _windowStart = 0;
   int _windowEnd = 0;
   int? _selectedCandle;
+  int? _selectedTrend;
   bool _loading = true;
   bool _stale = false;
   DateTime? _asOf;
@@ -885,6 +916,7 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
       if (!mounted) return;
       setState(() {
         _trends = result.data;
+        _selectedTrend = null;
         _stale = result.stale;
         _asOf = result.asOf;
         _loading = false;
@@ -904,8 +936,6 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
       _windowStart = 0;
       _windowEnd = 0;
       _selectedCandle = null;
-      _visibleHigh = null;
-      _visibleLow = null;
       _history = result.data;
       _stale = result.stale;
       _asOf = result.asOf;
@@ -922,9 +952,7 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
       'week': tr('周K'),
       'month': tr('月K'),
     };
-    // 顶部高低与小数位：低价 ETF（如南方红利低波50）保留三位小数。
-    double? headHigh;
-    double? headLow;
+    // 顶部小数位：低价 ETF（如南方红利低波50）保留三位小数。
     var headValues = <double>[];
     if (_mode == 'trends' && _trends.isNotEmpty) {
       headValues = <double>[
@@ -932,20 +960,9 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
         ..._trends.map((p) => p.average),
       ];
     } else if (_history.isNotEmpty) {
-      final visible = _inWindow(_history);
-      headHigh = _visibleHigh;
-      headLow = _visibleLow;
       headValues = <double>[
-        ...visible.expand((p) => <double>[p.high, p.low]),
+        ..._inWindow(_history).expand((p) => <double>[p.high, p.low]),
       ];
-    }
-    if (headValues.isNotEmpty) {
-      headHigh = headHigh ?? headValues.first;
-      headLow = headLow ?? headValues.first;
-      for (final value in headValues) {
-        if (value > headHigh!) headHigh = value;
-        if (value < headLow!) headLow = value;
-      }
     }
     if (widget.quote != null) {
       headValues = <double>[...headValues, widget.quote!.price];
@@ -1022,9 +1039,38 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
                             },
                           ),
                         ),
+                        if (_mode == 'trends') ...<Widget>[
+                          const SizedBox(height: 6),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: MiniSegmented<bool>(
+                              key: const ValueKey('finance-trend-axis'),
+                              options: <MiniSegmentedOption<bool>>[
+                                MiniSegmentedOption<bool>(
+                                  value: false,
+                                  label: tr('至当前'),
+                                  key: const ValueKey(
+                                      'finance-trend-axis-current'),
+                                ),
+                                MiniSegmentedOption<bool>(
+                                  value: true,
+                                  label: tr('全交易'),
+                                  key:
+                                      const ValueKey('finance-trend-axis-full'),
+                                ),
+                              ],
+                              selected: _settings.trendAxisFull,
+                              onChanged: (value) {
+                                if (value == _settings.trendAxisFull) return;
+                                final next = _settings.withTrendAxis(value);
+                                setState(() => _settings = next);
+                                next.save();
+                              },
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 8),
                         FinanceDataStamp(asOf: _asOf, stale: _stale),
-                        _rangeRow(headHigh, headLow, digits: headDigits),
                       ],
                     ),
                   ),
@@ -1055,6 +1101,20 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
     );
   }
 
+  /// 各市场完整交易时段的分钟数，用于分时图「全交易」横轴尺度。
+  static int _trendSessionSlots(FinanceSession session) {
+    switch (session) {
+      case FinanceSession.aShare:
+        return 240;
+      case FinanceSession.hk:
+        return 330;
+      case FinanceSession.us:
+        return 390;
+      case FinanceSession.metal:
+        return 1440;
+    }
+  }
+
   /// 图表右上角闲置区：一行大字当前价，一行小字涨跌幅。
   Widget _quoteSummary(double? price, double percent, int digits) {
     final scheme = Theme.of(context).colorScheme;
@@ -1062,7 +1122,7 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
         ? const Color(0xFFD93B48)
         : (percent < 0 ? const Color(0xFF2E9E5B) : scheme.onSurfaceVariant);
     return SizedBox(
-      width: 96,
+      width: 118,
       child: Padding(
         padding: const EdgeInsets.only(top: 4),
         child: Column(
@@ -1072,7 +1132,7 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
             Text(
               price == null ? '--' : _formatPrice(price, digits),
               style: TextStyle(
-                fontSize: 21,
+                fontSize: 27,
                 fontWeight: FontWeight.w700,
                 color: color,
                 height: 1.1,
@@ -1080,7 +1140,7 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
             ),
             Text(
               '${percent >= 0 ? '+' : ''}${percent.toStringAsFixed(2)}%',
-              style: TextStyle(fontSize: 12, color: color, height: 1.5),
+              style: TextStyle(fontSize: 14, color: color, height: 1.5),
             ),
           ],
         ),
@@ -1097,6 +1157,10 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
     }
     final prices = _trends.map((p) => p.price).toList(growable: false);
     final theme = Theme.of(context);
+    // 全交易时间尺度：横轴按该市场完整交易分钟数分布，未更新时间落在右侧空白。
+    final axisSlots = _settings.trendAxisFull
+        ? _trendSessionSlots(widget.instrument.session)
+        : null;
     final macdFs = macd(
       prices,
       fast: _settings.macdFsFast,
@@ -1121,11 +1185,18 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
           showAverage: _settings.showAverage,
           neutralColor: theme.colorScheme.onSurface.withOpacity(0.45),
           averageColor: const Color(0xFFD9A300),
+          axisSlots: axisSlots,
           height: 250,
+          onSelectedChanged: (index) {
+            if (mounted && index != _selectedTrend) {
+              setState(() => _selectedTrend = index);
+            }
+          },
         ),
         if (_settings.showMacdFs) ...<Widget>[
           const SizedBox(height: 4),
-          _macdPane(macdFs, tr('MACDFS'), scale: _settings.macdFsScale),
+          _macdPane(macdFs, tr('MACDFS'),
+              scale: _settings.macdFsScale, selected: _selectedTrend),
         ],
       ],
     );
@@ -1182,13 +1253,6 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
                 setState(() => _selectedCandle = index);
               }
             },
-            onRangeChanged: (high, low) {
-              if (!mounted) return;
-              setState(() {
-                _visibleHigh = high;
-                _visibleLow = low;
-              });
-            },
             onWindowChanged: (start, end) {
               if (start == _windowStart && end == _windowEnd) return;
               if (mounted) {
@@ -1239,18 +1303,6 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
     final start = _windowStart.clamp(0, end);
     return end > start ? source.sublist(start, end) : source;
   }
-
-  Widget _rangeRow(double? high, double? low, {int digits = 2}) => Padding(
-        padding: const EdgeInsets.only(bottom: 4, left: 8),
-        child: Text(
-          '${tr('高')} ${high == null ? '--' : _formatPrice(high, digits)}   '
-          '${tr('低')} ${low == null ? '--' : _formatPrice(low, digits)}',
-          style: TextStyle(
-            fontSize: 11.5,
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
-        ),
-      );
 
   /// 成交量副图：标题加粗置顶，数值跟在标题后；选中 K 线时读选中日。
   Widget _volumePane(List<FinanceHistoryPoint> points, int? selected) {
@@ -1516,6 +1568,16 @@ class _FinanceCandleChartState extends State<FinanceCandleChart> {
     widget.onSelectedChanged?.call(next);
   }
 
+  /// 点击切换：已有光标时取消，否则在该位置出现光标。
+  void _toggleSelectFromDx(double dx, double width) {
+    if (_selected != null) {
+      setState(() => _selected = null);
+      widget.onSelectedChanged?.call(null);
+      return;
+    }
+    _selectFromDx(dx, width);
+  }
+
   int _clampVisible(int value) => value.clamp(
         _minVisible < _length ? _minVisible : 1,
         _maxVisible < _length ? _maxVisible : _length,
@@ -1535,16 +1597,10 @@ class _FinanceCandleChartState extends State<FinanceCandleChart> {
     _scaleStartVisible = _visible;
   }
 
-  void _onScale(ScaleUpdateDetails details, double width) {
+  void _onScale(ScaleUpdateDetails details) {
     if (_length == 0) return;
-    // 单指拖动只移动光标；缩放只认双指距离变化，避免拖到端点后误放大。
-    if (details.pointerCount == 1) {
-      final box = _chartKey.currentContext?.findRenderObject() as RenderBox?;
-      if (box != null) {
-        _selectFromDx(box.globalToLocal(details.focalPoint).dx, width);
-      }
-      return;
-    }
+    // 仅在光标消失时启用缩放，单指不做缩放，避免拖到端点后误放大。
+    if (details.pointerCount < 2) return;
     var ratio = details.scale;
     if ((ratio - 1).abs() < 0.01 &&
         (details.horizontalScale - 1).abs() >= 0.01) {
@@ -1587,10 +1643,11 @@ class _FinanceCandleChartState extends State<FinanceCandleChart> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final window = _window;
+    // 光标仅在用户点选/长按时出现，取消后不再画十字线；副图各自回落到最新值。
     final selected =
         _selected != null && _selected! >= _start && _selected! < _effectiveEnd
             ? _selected
-            : (window.isEmpty ? null : _effectiveEnd - 1);
+            : null;
 
     // 均线基于全序列计算再取当前窗口，避免缩放时 MA 抖动。
     final closes = widget.points.map((p) => p.close).toList(growable: false);
@@ -1649,18 +1706,23 @@ class _FinanceCandleChartState extends State<FinanceCandleChart> {
           child: LayoutBuilder(
             builder: (context, constraints) {
               final width = constraints.maxWidth;
+              // 光标出现时禁用双指缩放（留给长按拖动光标）；光标消失后才可缩放。
+              final canScale = !_dragMode && _selected == null;
               return GestureDetector(
                 key: _chartKey,
                 behavior: HitTestBehavior.opaque,
-                onScaleStart: _dragMode ? null : _onScaleStart,
-                onScaleUpdate:
-                    _dragMode ? null : (details) => _onScale(details, width),
-                onScaleEnd: _dragMode ? null : _onScaleEnd,
-                // 非手掌模式下单指左右拖动移动十字光标，手掌模式才平移窗口。
-                onHorizontalDragUpdate: (details) => _dragMode
-                    ? _pan(details.delta.dx, width)
-                    : _selectFromDx(details.localPosition.dx, width),
-                onTapDown: (details) =>
+                onScaleStart: canScale ? _onScaleStart : null,
+                onScaleUpdate: canScale ? _onScale : null,
+                onScaleEnd: canScale ? _onScaleEnd : null,
+                onHorizontalDragUpdate: _dragMode
+                    ? (details) => _pan(details.delta.dx, width)
+                    : null,
+                // 点击切换光标显隐；长按出现并拖动光标。
+                onTapUp: (details) =>
+                    _toggleSelectFromDx(details.localPosition.dx, width),
+                onLongPressStart: (details) =>
+                    _selectFromDx(details.localPosition.dx, width),
+                onLongPressMoveUpdate: (details) =>
                     _selectFromDx(details.localPosition.dx, width),
                 child: CustomPaint(
                   size: Size.infinite,
@@ -1715,6 +1777,7 @@ class FinanceTrendChart extends StatefulWidget {
     required this.showAverage,
     required this.neutralColor,
     required this.averageColor,
+    this.axisSlots,
     this.height = 250,
     this.onSelectedChanged,
   });
@@ -1733,8 +1796,11 @@ class FinanceTrendChart extends StatefulWidget {
   final bool showAverage;
   final Color neutralColor;
   final Color averageColor;
+
+  /// 全交易时间尺度下的横轴格数；为空时按已有数据铺满。
+  final int? axisSlots;
   final double height;
-  final void Function(int)? onSelectedChanged;
+  final void Function(int?)? onSelectedChanged;
 
   @override
   State<FinanceTrendChart> createState() => _FinanceTrendChartState();
@@ -1750,10 +1816,21 @@ class _FinanceTrendChartState extends State<FinanceTrendChart> {
     final chartW = width - left - right;
     if (chartW <= 0) return;
     final count = widget.points.length;
-    final index =
-        (((dx - left) / chartW) * (count - 1)).round().clamp(0, count - 1);
+    final slots = (widget.axisSlots ?? count) - 1;
+    if (slots <= 0) return;
+    final index = (((dx - left) / chartW) * slots).round().clamp(0, count - 1);
     if (index != _selected) setState(() => _selected = index);
     widget.onSelectedChanged?.call(index);
+  }
+
+  /// 点击切换：已有光标时取消，否则在该位置出现光标。
+  void _toggleSelectFromDx(double dx, double width) {
+    if (_selected != null) {
+      setState(() => _selected = null);
+      widget.onSelectedChanged?.call(null);
+      return;
+    }
+    _selectFromDx(dx, width);
   }
 
   @override
@@ -1764,9 +1841,12 @@ class _FinanceTrendChartState extends State<FinanceTrendChart> {
         final width = constraints.maxWidth;
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTapDown: (details) =>
+          // 点击切换光标显隐；长按出现并拖动光标。
+          onTapUp: (details) =>
+              _toggleSelectFromDx(details.localPosition.dx, width),
+          onLongPressStart: (details) =>
               _selectFromDx(details.localPosition.dx, width),
-          onHorizontalDragUpdate: (details) =>
+          onLongPressMoveUpdate: (details) =>
               _selectFromDx(details.localPosition.dx, width),
           child: SizedBox(
             height: widget.height,
@@ -1786,6 +1866,7 @@ class _FinanceTrendChartState extends State<FinanceTrendChart> {
                 showAverage: widget.showAverage,
                 neutralColor: widget.neutralColor,
                 averageColor: widget.averageColor,
+                axisSlots: widget.axisSlots,
                 selected: _selected,
                 selectedTime:
                     _selected != null && _selected! < widget.times.length
@@ -1817,6 +1898,7 @@ class _LinePainter extends CustomPainter {
     this.showAverage = true,
     this.neutralColor = const Color(0xFF757575),
     this.averageColor = const Color(0xFFD9A300),
+    this.axisSlots,
     this.selected,
     this.selectedTime,
     this.crossColor = const Color(0x80666666),
@@ -1834,6 +1916,7 @@ class _LinePainter extends CustomPainter {
   final bool showAverage;
   final Color neutralColor;
   final Color averageColor;
+  final int? axisSlots;
   final String firstLabel;
   final String lastLabel;
   final int? selected;
@@ -1852,36 +1935,43 @@ class _LinePainter extends CustomPainter {
     if (w <= 0 || h <= 0) return;
     final volH = h * 0.18;
     final priceH = h - volH - 6;
-    final all = <double>[...points, ...average, baseline];
+    final data = <double>[...points, ...average];
+    final all = <double>[...data, baseline];
     var min = all.reduce((a, b) => a < b ? a : b);
     var max = all.reduce((a, b) => a > b ? a : b);
     final span = (max - min).abs() < 1e-6 ? 1.0 : max - min;
-    min -= span * 0.06;
-    max += span * 0.06;
+    // 数据整段落在 0 轴一侧时，另一侧只留极小余量且不分配刻度，
+    // 避免没有数据的一侧空出大块画布、刻度挤在有数据的一侧。
+    final hasAbove = data.any((v) => v > baseline);
+    final hasBelow = data.any((v) => v < baseline);
+    max = hasAbove ? max + span * 0.06 : baseline + span * 0.01;
+    min = hasBelow ? min - span * 0.06 : baseline - span * 0.01;
     final digits = _priceDigits(all);
+    final slots = (axisSlots ?? points.length) - 1;
     double x(int i) =>
-        left + (points.length == 1 ? w / 2 : i / (points.length - 1) * w);
+        left + (points.length == 1 || slots <= 0 ? w / 2 : i / slots * w);
     double y(double v) =>
         top + priceH - ((v - min) / (max - min)).clamp(0.0, 1.0) * priceH;
 
     // 刻度固定含昨收 0%，图内右侧另标相对昨收的涨跌幅度。
-    // 0 轴上下按各自空间分配档数：哪边空间小就少画几档，避免短边挤在一起。
+    // 0 轴上下按各自空间分配档数：哪边空间小就少画几档；整段在一侧时另一侧不画刻度。
     const totalSteps = 4;
     final aboveSpan = max - baseline;
     final belowSpan = baseline - min;
-    final fullSpan = aboveSpan + belowSpan;
-    var aboveSteps =
-        fullSpan > 0 ? (totalSteps * aboveSpan / fullSpan).round() : 2;
-    var belowSteps = totalSteps - aboveSteps;
-    if (aboveSpan <= 0) {
-      aboveSteps = 0;
-      belowSteps = totalSteps;
-    } else if (belowSpan <= 0) {
-      belowSteps = 0;
-      aboveSteps = totalSteps;
-    } else {
-      aboveSteps = aboveSteps.clamp(1, totalSteps - 1);
+    var aboveSteps = 0;
+    var belowSteps = 0;
+    if (hasAbove && hasBelow) {
+      final fullSpan = aboveSpan + belowSpan;
+      aboveSteps = (totalSteps * aboveSpan / fullSpan).round().clamp(1, 3);
       belowSteps = totalSteps - aboveSteps;
+    } else if (hasAbove) {
+      aboveSteps = totalSteps;
+    } else if (hasBelow) {
+      belowSteps = totalSteps;
+    } else {
+      // 全部持平：仅在 0 轴上下各画一档。
+      aboveSteps = 1;
+      belowSteps = 1;
     }
     final ticks = <double>[
       for (var i = aboveSteps; i >= 1; i--)
@@ -1927,7 +2017,8 @@ class _LinePainter extends CustomPainter {
     }
     if (maxVol > 0) {
       final volTop = top + priceH + 6;
-      final slot = w / points.length;
+      final volSlots = axisSlots ?? points.length;
+      final slot = w / (volSlots < 1 ? 1 : volSlots);
       final body = slot.clamp(1.0, 5.0);
       for (var i = 0; i < points.length; i++) {
         final volume = i < volumes.length ? volumes[i] : 0;
@@ -1948,7 +2039,16 @@ class _LinePainter extends CustomPainter {
           Paint()..color = barColor.withOpacity(0.55),
         );
       }
-      _text(canvas, Offset(left + 2, volTop + 1), tr('成交量'), labelColor, 8);
+      // 与 K 线成交量副图一致：标题加粗置顶，数值跟在标题后。
+      final volIndex = selected != null && selected! < volumes.length
+          ? selected!
+          : (volumes.isEmpty ? null : volumes.length - 1);
+      final volText = volIndex == null ? '' : _formatVolume(volumes[volIndex]);
+      _text(canvas, Offset(left + 2, volTop + 1), tr('成交量'), labelColor, 10,
+          fontWeight: FontWeight.w700);
+      if (volText.isNotEmpty) {
+        _text(canvas, Offset(left + 42, volTop + 2), volText, labelColor, 9);
+      }
     }
 
     if (showAverage) {
@@ -2125,6 +2225,7 @@ class _LinePainter extends CustomPainter {
       old.baseline != baseline ||
       old.showAverage != showAverage ||
       old.averageColor != averageColor ||
+      old.axisSlots != axisSlots ||
       old.selected != selected ||
       old.selectedTime != selectedTime ||
       old.crossColor != crossColor ||
@@ -3092,11 +3193,17 @@ void _drawExtremeAnnotation(
 }
 
 void _text(
-    Canvas canvas, Offset offset, String text, Color color, double size) {
+  Canvas canvas,
+  Offset offset,
+  String text,
+  Color color,
+  double size, {
+  FontWeight fontWeight = FontWeight.normal,
+}) {
   final painter = TextPainter(
     text: TextSpan(
       text: text,
-      style: TextStyle(color: color, fontSize: size),
+      style: TextStyle(color: color, fontSize: size, fontWeight: fontWeight),
     ),
     textDirection: TextDirection.ltr,
   )..layout();
