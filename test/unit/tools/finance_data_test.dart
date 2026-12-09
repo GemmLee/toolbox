@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:toolbox/core/storage/local_store.dart';
 import 'package:toolbox/features/tools/finance/logic/finance_api.dart';
 import 'package:toolbox/features/tools/finance/logic/finance_models.dart';
 
@@ -8,6 +9,9 @@ class _FakeSource extends FinanceDataSource {
   _FakeSource({this.fail = false});
 
   final bool fail;
+
+  /// 复现用：同一天早晚两次刷新给出不同涨跌家数。
+  int breadthUp = 3000;
 
   @override
   Future<List<FinanceQuote>> quotes(List<FinanceInstrument> instruments) async {
@@ -85,7 +89,7 @@ class _FakeSource extends FinanceDataSource {
   @override
   Future<FinanceBreadth> marketBreadth() async {
     if (fail) throw StateError('offline');
-    return const FinanceBreadth(up: 3000, down: 2800, flat: 120);
+    return FinanceBreadth(up: breadthUp, down: 2800, flat: 120);
   }
 
   @override
@@ -528,6 +532,54 @@ void main() {
     expect(history.data.length, 60);
     expect(history.data.last.date, '2026-12-04');
     expect(history.data.last.up, 3000);
+  });
+
+  test('同一天早晚两次刷新只保留一条快照，后写覆盖前写', () async {
+    final source = _FakeSource();
+    source.breadthUp = 1000;
+    final morningRepo = FinanceRepository(
+      source: source,
+      now: () => DateTime(2026, 12, 4, 9, 35),
+    );
+    await morningRepo.breadth(force: true);
+
+    source.breadthUp = 5200;
+    final eveningRepo = FinanceRepository(
+      source: source,
+      now: () => DateTime(2026, 12, 4, 15, 5),
+    );
+    await eveningRepo.breadth(force: true);
+
+    final history = await eveningRepo.breadthHistory();
+    final sameDay = history.data.where((p) => p.date == '2026-12-04').toList();
+    expect(sameDay, hasLength(1));
+    expect(sameDay.single.up, 5200);
+  });
+
+  test('历史里同日不同格式的重复快照，后写覆盖前写且只留一条', () async {
+    // 模拟旧版本遗留：同一天一条纯日期、一条带时间戳，按日归一化后应合并。
+    await LocalStore.writeMap('finance_breadth_history_v1', <String, dynamic>{
+      'items': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'date': '2026-12-04',
+          'up': 1000,
+          'down': 2800,
+          'flat': 120,
+        },
+        <String, dynamic>{
+          'date': '2026-12-04 15:05',
+          'up': 5200,
+          'down': 2800,
+          'flat': 120,
+        },
+      ],
+    });
+    final repo = FinanceRepository(source: _FakeSource());
+    final history = await repo.breadthHistory();
+    final sameDay =
+        history.data.where((p) => p.date.startsWith('2026-12-04')).toList();
+    expect(sameDay, hasLength(1));
+    expect(sameDay.single.up, 5200);
   });
 
   test('内置涨跌历史仅含 A 股交易日，休息日刷新不追加快照', () async {

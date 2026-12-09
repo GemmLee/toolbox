@@ -842,7 +842,22 @@ class FinanceRepository {
     );
     final local = cached?.data ?? const <FinanceBreadthPoint>[];
     final merged = _mergeBreadthHistory(local);
-    if (merged.length != local.length || local.isEmpty) {
+    // 内容有变化就写回：除了新增交易日，还要清理老版本遗留的同日多条/时间戳格式。
+    var changed = local.isEmpty || merged.length != local.length;
+    if (!changed) {
+      for (var i = 0; i < merged.length; i++) {
+        final a = local[i];
+        final b = merged[i];
+        if (a.date != b.date ||
+            a.up != b.up ||
+            a.down != b.down ||
+            a.flat != b.flat) {
+          changed = true;
+          break;
+        }
+      }
+    }
+    if (changed) {
       await _save(
         _breadthHistoryKey,
         merged.map((point) => point.toJson()).toList(growable: false),
@@ -857,14 +872,33 @@ class FinanceRepository {
     );
   }
 
+  /// 历史快照按交易日归一：同一天只留一条，后写入的覆盖先写入的。
+  ///
+  /// 老版本曾把带时间戳的日期写进历史，直接按完整字符串去重会漏掉同日记录，
+  /// 所以这里统一取日期前 10 位（YYYY-MM-DD）作为 key，并把归一后的日期
+  /// 写回点里，顺手清理历史脏数据。
   static List<FinanceBreadthPoint> _mergeBreadthHistory(
     Iterable<FinanceBreadthPoint> local,
   ) {
+    FinanceBreadthPoint normalize(FinanceBreadthPoint point) {
+      final day =
+          point.date.length >= 10 ? point.date.substring(0, 10) : point.date;
+      if (day == point.date) return point;
+      return FinanceBreadthPoint(
+        date: day,
+        up: point.up,
+        down: point.down,
+        flat: point.flat,
+      );
+    }
+
     final byDate = <String, FinanceBreadthPoint>{
-      for (final point in kSeedBreadthHistory) point.date: point,
+      for (final point in kSeedBreadthHistory)
+        normalize(point).date: normalize(point),
     };
     for (final point in local) {
-      if (point.date.isNotEmpty) byDate[point.date] = point;
+      final normalized = normalize(point);
+      if (normalized.date.isNotEmpty) byDate[normalized.date] = normalized;
     }
     final points = byDate.values.toList(growable: false)
       ..sort((a, b) => a.date.compareTo(b.date));
