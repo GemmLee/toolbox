@@ -6,12 +6,15 @@ import 'package:toolbox/features/tools/finance/logic/finance_models.dart';
 import '../../support/test_env.dart';
 
 class _FakeSource extends FinanceDataSource {
-  _FakeSource({this.fail = false});
+  _FakeSource({this.fail = false, this.historyLastDate});
 
   final bool fail;
 
   /// 复现用：同一天早晚两次刷新给出不同涨跌家数。
   int breadthUp = 3000;
+
+  /// 复现用：指定上证日线最后一根的日期，模拟已生成当日 K 线。
+  final String? historyLastDate;
 
   @override
   Future<List<FinanceQuote>> quotes(List<FinanceInstrument> instruments) async {
@@ -64,7 +67,7 @@ class _FakeSource extends FinanceDataSource {
   Future<List<FinanceHistoryPoint>> history(String secid,
       {int limit = 250, int klt = 101}) async {
     if (fail) throw StateError('offline');
-    return List<FinanceHistoryPoint>.generate(
+    final points = List<FinanceHistoryPoint>.generate(
       30,
       (i) => FinanceHistoryPoint(
         date: '2026-01-${(i + 1).toString().padLeft(2, '0')}',
@@ -75,6 +78,17 @@ class _FakeSource extends FinanceDataSource {
         amount: 1e11,
       ),
     );
+    if (historyLastDate != null) {
+      points.last = FinanceHistoryPoint(
+        date: historyLastDate!,
+        open: 100,
+        close: 101,
+        high: 102,
+        low: 99,
+        amount: 1e11,
+      );
+    }
+    return points;
   }
 
   @override
@@ -606,6 +620,20 @@ void main() {
     final history = await repo.breadthHistory();
     expect(history.data.any((point) => point.date == '2026-12-05'), isFalse);
     expect(history.data.last.date, '2026-12-04');
+  });
+
+  test('内置区间之后的工作日强制刷新会写入当日快照', () async {
+    // 内置 seed 截止 2026-12-04，之后的交易日依赖上证日线核对交易日。
+    // force 拉到含当日 K 线时才写入，修复「日线缓存停在昨日导致历史不更新」。
+    final repo = FinanceRepository(
+      source: _FakeSource(historyLastDate: '2026-12-07'),
+      now: () => DateTime(2026, 12, 7, 10, 30), // 周一，工作日
+    );
+    final result = await repo.breadth(force: true);
+    expect(result.hasData, isTrue);
+    expect(result.stale, isFalse);
+    final history = await repo.breadthHistory();
+    expect(history.data.any((p) => p.date == '2026-12-07'), isTrue);
   });
 
   test('节假日强制刷新也不写入涨跌家数快照', () async {

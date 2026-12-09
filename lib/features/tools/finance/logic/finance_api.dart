@@ -917,9 +917,15 @@ class FinanceRepository {
     }
     if (!FinanceTradingClock.isTradingDay(now)) return false;
     try {
-      final sh = await history('1.000001', limit: 5);
+      // 必须 force：日线缓存常停在上一交易日，非 force 读缓存会误判今天非交易日，
+      // 导致 seed 区间之后的当日快照写不进去、历史看起来「不再更新」。
+      final sh = await history('1.000001', limit: 5, force: true);
       if (sh.hasData && sh.data.isNotEmpty) {
-        return sh.data.any((point) => point.date == date);
+        // 日线的 asOf / 最后一根 K 日期为 latest 交易日；盘中 force 拿到当日 K
+        // 才算交易日。缓存 stale 时不能据此否定工作日。
+        if (!sh.stale) {
+          return sh.data.any((point) => point.date == date);
+        }
       }
     } catch (_) {
       // 日线取不到时沿用工作日兜底。

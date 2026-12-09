@@ -193,11 +193,12 @@ class _BacktestPainter extends CustomPainter {
           ..strokeJoin = StrokeJoin.round,
       );
       final startX = x(span.peak);
-      final troughX = x(span.trough);
+      // 两段文字分居各自区间：回撤标注贴左侧、修复标注贴右侧，避免挤在中点重叠。
       final label = tr('最大回撤');
+      final labelW = _textWidth(label, 9);
       _text(
           canvas,
-          Offset((startX + troughX - label.length * 5.2) / 2, top + 2),
+          Offset((startX + 3).clamp(left, left + w - labelW), top + 2),
           label,
           green,
           9);
@@ -206,9 +207,11 @@ class _BacktestPainter extends CustomPainter {
         final recoveryX = x(repair);
         final days = repair - span.trough;
         final text = trf('修复 {n} 日', {'n': days});
+        final textW = _textWidth(text, 9);
         _text(
             canvas,
-            Offset((troughX + recoveryX - text.length * 5.2) / 2, top + 2),
+            Offset(
+                (recoveryX - textW - 3).clamp(left, left + w - textW), top + 2),
             text,
             gold,
             9);
@@ -289,6 +292,14 @@ class _BacktestPainter extends CustomPainter {
       old.points != points ||
       old.benchmark != benchmark ||
       old.drawdownSpan != drawdownSpan;
+}
+
+double _textWidth(String text, double size) {
+  final painter = TextPainter(
+    text: TextSpan(text: text, style: TextStyle(fontSize: size)),
+    textDirection: TextDirection.ltr,
+  )..layout();
+  return painter.width;
 }
 
 void _text(
