@@ -285,7 +285,7 @@ class _FinanceIndexPageState extends State<FinanceIndexPage> {
                   : '${quote.changePercent >= 0 ? '+' : ''}'
                       '${quote.changePercent.toStringAsFixed(2)}%  '
                       '${quote.change >= 0 ? '+' : ''}'
-                      '${quote.change.toStringAsFixed(2)}',
+                      '${quote.change.toStringAsFixed(_digits(quote.price))}',
               maxLines: 1,
               style: TextStyle(fontSize: 11.5, color: color),
             ),
@@ -307,9 +307,10 @@ class _FinanceIndexPageState extends State<FinanceIndexPage> {
 
   int _marketOf(String secid) => int.tryParse(secid.split('.').first) ?? 1;
 
-  String _price(double value) => value >= 1000
-      ? value.toStringAsFixed(2)
-      : value.toStringAsFixed(value < 10 ? 3 : 2);
+  /// 现价小数位：低价 ETF 三位，其余两位；涨跌额与现价位数保持一致。
+  int _digits(double value) => value >= 1000 ? 2 : (value < 10 ? 3 : 2);
+
+  String _price(double value) => value.toStringAsFixed(_digits(value));
 }
 
 class _IndexPicker extends StatefulWidget {

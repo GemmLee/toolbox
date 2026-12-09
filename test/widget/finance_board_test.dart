@@ -10,19 +10,21 @@ class _FakeSource extends FinanceDataSource {
   @override
   Future<List<FinanceQuote>> quotes(
           List<FinanceInstrument> instruments) async =>
-      instruments
-          .map(
-            (item) => FinanceQuote(
-              code: item.secid.split('.').last,
-              name: item.name,
-              market: int.tryParse(item.secid.split('.').first) ?? 1,
-              price: 100,
-              change: 1,
-              changePercent: 1.2,
-              turnover: 2e10,
-            ),
-          )
-          .toList();
+      instruments.map(
+        (item) {
+          // 低价 ETF 用三位小数，涨跌额需与现价位数对齐。
+          final lowPrice = item.id == 'dividend_low_vol';
+          return FinanceQuote(
+            code: item.secid.split('.').last,
+            name: item.name,
+            market: int.tryParse(item.secid.split('.').first) ?? 1,
+            price: lowPrice ? 1.515 : 100,
+            change: lowPrice ? -0.01 : 1,
+            changePercent: lowPrice ? -0.66 : 1.2,
+            turnover: 2e10,
+          );
+        },
+      ).toList();
 
   @override
   Future<List<FinanceIndustry>> industries() async => const <FinanceIndustry>[
@@ -115,6 +117,8 @@ void main() {
 
     // 大盘指数：上证卡片与来源标注。
     expect(find.byKey(const ValueKey('finance-quote-sh')), findsOneWidget);
+    // 南方红利低波现价三位小数，涨跌额也显示三位（-0.010）。
+    expect(find.textContaining('-0.010'), findsOneWidget);
     expect(find.textContaining('东方财富公开行情接口'), findsWidgets);
     expect(find.textContaining('数据日期'), findsOneWidget);
 
@@ -125,12 +129,12 @@ void main() {
     expect(find.byKey(const ValueKey('finance-chart-day')), findsOneWidget);
     expect(
         find.byKey(const ValueKey('finance-chart-settings')), findsOneWidget);
-    // 分时横轴尺度切换：至当前 / 全交易。
-    expect(find.byKey(const ValueKey('finance-trend-axis')), findsOneWidget);
-    expect(find.byKey(const ValueKey('finance-trend-axis-current')),
-        findsOneWidget);
-    expect(
-        find.byKey(const ValueKey('finance-trend-axis-full')), findsOneWidget);
+    // 分时横轴尺度切换：周期行旁的小按钮，点击在至当前 / 全交易间切换。
+    final axisToggle = find.byKey(const ValueKey('finance-trend-axis-toggle'));
+    expect(axisToggle, findsOneWidget);
+    await tester.tap(axisToggle);
+    await tester.pumpAndSettle();
+    expect(axisToggle, findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('finance-chart-day')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('finance-chart-month')), findsOneWidget);

@@ -1020,55 +1020,57 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: MiniSegmented<String>(
-                            options: <MiniSegmentedOption<String>>[
-                              for (final mode in modes)
-                                MiniSegmentedOption<String>(
-                                  value: mode,
-                                  label: labels[mode]!,
-                                  key: ValueKey('finance-chart-$mode'),
+                        Row(
+                          children: <Widget>[
+                            Flexible(
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: MiniSegmented<String>(
+                                  options: <MiniSegmentedOption<String>>[
+                                    for (final mode in modes)
+                                      MiniSegmentedOption<String>(
+                                        value: mode,
+                                        label: labels[mode]!,
+                                        key: ValueKey('finance-chart-$mode'),
+                                      ),
+                                  ],
+                                  selected: _mode,
+                                  onChanged: (value) {
+                                    if (value == _mode) return;
+                                    setState(() => _mode = value);
+                                    _load();
+                                  },
                                 ),
-                            ],
-                            selected: _mode,
-                            onChanged: (value) {
-                              if (value == _mode) return;
-                              setState(() => _mode = value);
-                              _load();
-                            },
-                          ),
-                        ),
-                        if (_mode == 'trends') ...<Widget>[
-                          const SizedBox(height: 6),
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: MiniSegmented<bool>(
-                              key: const ValueKey('finance-trend-axis'),
-                              options: <MiniSegmentedOption<bool>>[
-                                MiniSegmentedOption<bool>(
-                                  value: false,
-                                  label: tr('至当前'),
-                                  key: const ValueKey(
-                                      'finance-trend-axis-current'),
-                                ),
-                                MiniSegmentedOption<bool>(
-                                  value: true,
-                                  label: tr('全交易'),
-                                  key:
-                                      const ValueKey('finance-trend-axis-full'),
-                                ),
-                              ],
-                              selected: _settings.trendAxisFull,
-                              onChanged: (value) {
-                                if (value == _settings.trendAxisFull) return;
-                                final next = _settings.withTrendAxis(value);
-                                setState(() => _settings = next);
-                                next.save();
-                              },
+                              ),
                             ),
-                          ),
-                        ],
+                            // 分时横轴尺度只用一个小按钮切换：图标表示点击后的目标状态。
+                            if (_mode == 'trends') ...<Widget>[
+                              const SizedBox(width: 2),
+                              IconButton(
+                                key:
+                                    const ValueKey('finance-trend-axis-toggle'),
+                                tooltip: _settings.trendAxisFull
+                                    ? tr('至当前')
+                                    : tr('全交易'),
+                                icon: Icon(
+                                  _settings.trendAxisFull
+                                      ? Icons.unfold_less
+                                      : Icons.unfold_more,
+                                  size: 18,
+                                ),
+                                visualDensity: VisualDensity.compact,
+                                constraints: compactIconConstraints,
+                                padding: EdgeInsets.zero,
+                                onPressed: () {
+                                  final next = _settings
+                                      .withTrendAxis(!_settings.trendAxisFull);
+                                  setState(() => _settings = next);
+                                  next.save();
+                                },
+                              ),
+                            ],
+                          ],
+                        ),
                         const SizedBox(height: 8),
                         FinanceDataStamp(asOf: _asOf, stale: _stale),
                       ],
@@ -1184,7 +1186,8 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
           lastLabel: _lastFive(_trends.last.time),
           showAverage: _settings.showAverage,
           neutralColor: theme.colorScheme.onSurface.withOpacity(0.45),
-          averageColor: const Color(0xFFD9A300),
+          // 均价线略带透明，压在低点/高点标注之下不抢眼。
+          averageColor: const Color(0xE6D9A300),
           axisSlots: axisSlots,
           height: 250,
           onSelectedChanged: (index) {
@@ -1196,7 +1199,9 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
         if (_settings.showMacdFs) ...<Widget>[
           const SizedBox(height: 4),
           _macdPane(macdFs, tr('MACDFS'),
-              scale: _settings.macdFsScale, selected: _selectedTrend),
+              scale: _settings.macdFsScale,
+              selected: _selectedTrend,
+              axisSlots: axisSlots),
         ],
       ],
     );
@@ -1278,6 +1283,7 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
             'MACD',
             scale: _settings.macdScale,
             selected: selectedInWindow,
+            barCenters: true,
           ),
         ],
         if (_settings.showKdj) ...<Widget>[
@@ -1355,6 +1361,8 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
     String label, {
     double scale = 1,
     int? selected,
+    int? axisSlots,
+    bool barCenters = false,
   }) {
     final index = selected != null && selected < values.length
         ? selected
@@ -1391,6 +1399,8 @@ class _FinanceChartSheetState extends State<FinanceChartSheet> {
               values: values,
               selected: index,
               scale: scale,
+              axisSlots: axisSlots,
+              barCenters: barCenters,
               upColor: _settings.upColor,
               downColor: _settings.downColor,
               difColor: _difColor,
@@ -1897,7 +1907,7 @@ class _LinePainter extends CustomPainter {
     required this.lastLabel,
     this.showAverage = true,
     this.neutralColor = const Color(0xFF757575),
-    this.averageColor = const Color(0xFFD9A300),
+    this.averageColor = const Color(0xE6D9A300),
     this.axisSlots,
     this.selected,
     this.selectedTime,
@@ -2237,6 +2247,8 @@ class _MacdPainter extends CustomPainter {
     required this.values,
     this.selected,
     this.scale = 1,
+    this.axisSlots,
+    this.barCenters = false,
     required this.upColor,
     required this.downColor,
     required this.difColor,
@@ -2247,6 +2259,12 @@ class _MacdPainter extends CustomPainter {
   final List<MacdPoint> values;
   final int? selected;
   final double scale;
+
+  /// 分时全交易尺度下与主图共用横轴格数，保证柱、线与光标横向对齐。
+  final int? axisSlots;
+
+  /// K 线副图按每根实体的中心对齐，分时副图按分钟点对齐。
+  final bool barCenters;
   final Color upColor;
   final Color downColor;
   final Color difColor;
@@ -2276,7 +2294,13 @@ class _MacdPainter extends CustomPainter {
     final zeroY = top + h / 2;
     double y(double value) =>
         zeroY - (value / maxAbs).clamp(-1.0, 1.0) * (h / 2);
-    final slot = w / values.length;
+    final slots = (axisSlots ?? values.length) - 1;
+    double x(int i) => barCenters
+        ? left + (i + 0.5) * w / values.length
+        : left + (slots <= 0 ? w / 2 : i / slots * w);
+    final slot = barCenters
+        ? w / values.length
+        : w / (axisSlots ?? values.length).clamp(1, 1 << 30);
     final body = slot.clamp(1.0, 6.0);
 
     for (final offset in <double>[top, zeroY, top + h]) {
@@ -2292,7 +2316,7 @@ class _MacdPainter extends CustomPainter {
       final target = y(value);
       canvas.drawRect(
         Rect.fromLTWH(
-          left + i * slot + (slot - body) / 2,
+          x(i) - body / 2,
           target < base ? target : base,
           body,
           (target - base).abs().clamp(0.6, h),
@@ -2303,7 +2327,7 @@ class _MacdPainter extends CustomPainter {
     void line(double Function(MacdPoint) read, Color color) {
       final path = Path();
       for (var i = 0; i < values.length; i++) {
-        final offset = Offset(left + i * slot + slot / 2, y(read(values[i])));
+        final offset = Offset(x(i), y(read(values[i])));
         if (i == 0) {
           path.moveTo(offset.dx, offset.dy);
         } else {
@@ -2322,7 +2346,7 @@ class _MacdPainter extends CustomPainter {
     line((point) => point.dif, difColor);
     line((point) => point.dea, deaColor);
     if (selected != null && selected! >= 0 && selected! < values.length) {
-      final cx = left + selected! * slot + slot / 2;
+      final cx = x(selected!);
       canvas.drawLine(
         Offset(cx, top),
         Offset(cx, top + h),
@@ -2338,6 +2362,8 @@ class _MacdPainter extends CustomPainter {
       old.values != values ||
       old.selected != selected ||
       old.scale != scale ||
+      old.axisSlots != axisSlots ||
+      old.barCenters != barCenters ||
       old.upColor != upColor ||
       old.downColor != downColor ||
       old.difColor != difColor ||
